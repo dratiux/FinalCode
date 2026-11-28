@@ -4,6 +4,30 @@ All notable changes to FinalCode are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.0] - 2026-11-28
+
+### Added
+
+- `skills/finalcode/rules/rule-registry.json` — canonical in-package registry of all 20 active engineering rules (ruleId, gate, severity, classification, version, stability, lifecycle, `checklistRef`). The skill package previously shipped only the registry *schema* (`core/rule-registry.md`); the 20 rules themselves lived exclusively in repo-root `benchmarks/`, so an installed skill had no actual rules at Phase 0. Generated 1:1 from `benchmarks/rule-validation-matrix.json` + `benchmarks/rule-stability.json`.
+- `validate_rule_registry_sync` check in `benchmarks/scripts/validate-regression.py` — fails CI if the in-package registry drifts from the benchmark rule files (missing/extra rule ids, gate, severity, classification, version, stability mismatch).
+- `skills/finalcode/references/knowledge-base-python.md` — Python detection knowledge base (mirrors the existing JavaScript/TypeScript knowledge-base convention: detection signals, best practices, anti-patterns, false positives, idiomatic patterns, version-specific behavior, integration concerns), indexed in `references/knowledge-base.md` and the SKILL.md Plugins & frameworks row.
+- `skills/finalcode/evals/` — three new cross-model `inspect-tiny-app` trial runs on the pristine v5.3.1 fixture (2026-11-28): `deepseek-v4.1-flash-free` (91.0/A, NOT READY), `nemotron-3.5-lightning-free` (94.2/A, READY WITH WARNINGS), `SovereignEG/Qwen3.8-27B-FP8` (90.5/A, NOT READY). Findings, scores, redaction, and fixture integrity machine-verified before each run was appended to `runs.json`; `evals/results.md` now documents the observed cross-model drift (severity, Phase 0.5 classification, score variance 3.7, verdict, ID-schema, and profile-selection drift).
+
+### Changed
+
+- `skills/finalcode/core/rule-registry.md` — "Rule Registry Format" reworded so the shipped `rules/rule-registry.json` is declared the single machine-readable source of truth for rule identity/lifecycle; plugin-scoped rules (`RULE-REACT-*` etc.) documented as living in their plugin's own `rules.json`.
+- `skills/finalcode/SKILL.md` — Phase 0 row now lists `rules/rule-registry.json` among the loaded artifacts; Docs Index legacy row replaced with a one-line pointer to `archive/core/`.
+- `README.md` — architecture tree refreshed to the post-migration layout (added `rules/`, removed the 8 archived org-intel files, added `capabilities-registry.md` / `workflows.md` entries, corrected profile count 14).
+- `skills/finalcode/core/decision-engine.md` — stage list renumbered to a contiguous 1–16 (Release Impact moved to stage 10); the stale `policy-engine-v2.md` references removed.
+- `skills/finalcode/core/certification-profiles.md` — new **Profile Verification Status** section: per-profile evidence table (Verified: Default, API; Verified-TS-only: Library, SaaS; Partial: Enterprise; Unverified: the rest) plus the observed 2026-11-28 profile-selection drift across three models on the identical `tiny-app` fixture. Profile Selection now enforces the catalog as a **closed set**: a detection result matching no catalog profile falls back to Default Certification with the reason recorded, and an explicitly requested unknown profile is a Phase 0 error.
+- `skills/finalcode/references/architecture.md` — version banners bumped to v5.4.0; Rule Registry entry now points at the shipped `rules/rule-registry.json` as the machine-readable registry.
+- Version declarations in `skills/finalcode/SKILL.md`, `core/rule-registry.md`, and the shipped `rules/rule-registry.json` bumped 5.3.1 → 5.4.0.
+
+### Removed
+
+- 45 legacy standalone capability documents moved from `skills/finalcode/core/` to repository root `archive/core/` (outside the skill package): the v3.x–v4.x "Capability library" row in the SKILL.md Docs Index. Content was already consolidated into `references/capabilities-registry.md` and `references/workflows.md` in v5.3.0; a full-repo grep confirmed zero remaining references outside `SKILL.md` (updated) and `CHANGELOG.md` (historical). Skill package size reduced by ~8,200 lines; integrity `outdated_version` warnings cut from 27 to 12.
+- `skills/finalcode/core/policy-engine-v2.md` — moved to repository root `archive/core/`. The v2 draft was never activated (v1 `policy-engine.md` remains live, with 7 in-skill references); the draft's unique content was already reachable through `decision-engine.md`.
+
 ## [5.3.1] - 2026-11-24
 
 ### Fixed

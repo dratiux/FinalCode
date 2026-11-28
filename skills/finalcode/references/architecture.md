@@ -12,7 +12,7 @@
 | Consumers | All components, plugin developers, contributors |
 | Applies To | All audits |
 
-This document describes the FinalCode v5.3.1 architecture. It provides a comprehensive overview of the system, its components, and their relationships.
+This document describes the FinalCode v5.4.0 architecture. It provides a comprehensive overview of the system, its components, and their relationships.
 
 ## System Overview
 
@@ -20,7 +20,7 @@ FinalCode is a production certification, engineering documentation, and intellig
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                           FinalCode v5.3.1                                  │
+│                           FinalCode v5.4.0                                  │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
@@ -119,9 +119,9 @@ FinalCode is a production certification, engineering documentation, and intellig
 
 #### Rule Registry
 
-**Location:** `skills/finalcode/core/rule-registry.md`
+**Location:** `skills/finalcode/core/rule-registry.md` (schema); shipped registry `skills/finalcode/rules/rule-registry.json`
 
-**Responsibility:** Centralized source of truth for all engineering rules.
+**Responsibility:** Centralized source of truth for all engineering rules; the shipped JSON is the machine-readable registry, CI-locked to `benchmarks/`.
 
 **Dependencies:** None (standalone)
 

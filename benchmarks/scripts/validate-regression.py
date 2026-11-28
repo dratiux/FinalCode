@@ -184,6 +184,64 @@ class RegressionValidator:
             "rulesCount": len(matrix.get("rules", {}))
         }
 
+    def validate_rule_registry_sync(self) -> Dict[str, Any]:
+        """Validate the in-package rule registry is in 1:1 lockstep with the benchmark rule files.
+
+        The skill package ships `skills/finalcode/rules/rule-registry.json`; this check
+        guarantees it cannot drift from `rule-stability.json` / `rule-validation-matrix.json`
+        (rule ids, gate, severity, classification, current version, stability).
+        """
+        repo_root = self.benchmarks_dir.resolve().parent
+        registry_path = repo_root / "skills" / "finalcode" / "rules" / "rule-registry.json"
+        stability_path = self.benchmarks_dir / "rule-stability.json"
+        matrix_path = self.benchmarks_dir / "rule-validation-matrix.json"
+
+        if not registry_path.exists():
+            return {"status": "missing", "issues": ["skills/finalcode/rules/rule-registry.json not found"]}
+        if not stability_path.exists() or not matrix_path.exists():
+            return {"status": "missing", "issues": ["benchmark rule files not found"]}
+
+        with open(registry_path, "r") as f:
+            registry = json.load(f)
+        with open(stability_path, "r") as f:
+            stability = json.load(f)["rules"]
+        with open(matrix_path, "r") as f:
+            matrix = json.load(f)["rules"]
+
+        issues = []
+        rules = {r["ruleId"]: r for r in registry.get("rules", [])}
+
+        if len(rules) != len(registry.get("rules", [])):
+            issues.append("Duplicate ruleId values in registry")
+
+        for rid, s in sorted(stability.items()):
+            if rid not in rules:
+                issues.append(f"{rid}: in stability but missing from package registry")
+            elif rid not in matrix:
+                issues.append(f"{rid}: in package registry but missing from validation matrix")
+            else:
+                r, m = rules[rid], matrix[rid]
+                if r.get("gate") != m.get("gate"):
+                    issues.append(f"{rid}: gate mismatch (registry={r.get('gate')} matrix={m.get('gate')})")
+                if r.get("severity") != m.get("severity"):
+                    issues.append(f"{rid}: severity mismatch (registry={r.get('severity')} matrix={m.get('severity')})")
+                if r.get("classification") != m.get("classification"):
+                    issues.append(f"{rid}: classification mismatch (registry={r.get('classification')} matrix={m.get('classification')})")
+                if r.get("version") != s.get("currentVersion"):
+                    issues.append(f"{rid}: version mismatch (registry={r.get('version')} stability={s.get('currentVersion')})")
+                if r.get("stability") != s.get("stability"):
+                    issues.append(f"{rid}: stability mismatch (registry={r.get('stability')} stability={s.get('stability')})")
+
+        for rid in rules:
+            if rid not in stability:
+                issues.append(f"{rid}: in package registry but missing from stability")
+
+        return {
+            "status": "valid" if not issues else "invalid",
+            "issues": issues,
+            "rulesCount": len(rules)
+        }
+
     def run_validation(self) -> Dict[str, Any]:
         """Run full validation suite."""
         print("Running FinalCode Regression Validation...")
@@ -223,6 +281,14 @@ class RegressionValidator:
         print(f"   Status: {matrix_result['status']}")
         print(f"   Rules Defined: {matrix_result.get('rulesCount', 'N/A')}")
 
+        # Validate in-package rule registry sync
+        print("\n6. Validating in-package rule registry sync...")
+        registry_result = self.validate_rule_registry_sync()
+        print(f"   Status: {registry_result['status']}")
+        print(f"   Registry Rules: {registry_result.get('rulesCount', 'N/A')}")
+        for issue in registry_result.get("issues", []):
+            print(f"   - {issue}")
+
         # Summary
         print("\n" + "=" * 60)
         print("VALIDATION SUMMARY")
@@ -234,6 +300,7 @@ class RegressionValidator:
             and coverage_result["status"] == "valid"
             and stability_result["status"] == "valid"
             and matrix_result["status"] == "valid"
+            and registry_result["status"] == "valid"
         )
 
         print(f"Overall Status: {'PASS' if all_valid else 'FAIL'}")
@@ -244,6 +311,7 @@ class RegressionValidator:
             "coverage": coverage_result,
             "stability": stability_result,
             "matrix": matrix_result,
+            "ruleRegistrySync": registry_result,
             "overallStatus": "PASS" if all_valid else "FAIL"
         }
 

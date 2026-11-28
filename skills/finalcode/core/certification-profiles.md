@@ -175,6 +175,29 @@ Preserves the existing FinalCode behavior exactly. All 13 quality gates are mand
 | Minimum Testing | None |
 | Minimum Security | Dependency scanning |
 
+## Profile Verification Status
+
+Each profile is only as good as the audits that have actually exercised it. Status is derived from the benchmark suite (`benchmarks/benchmarks/`), the multi-model determinism store (`evals/runs.json`), and recorded eval runs — verified against this repository's own evidence, not asserted.
+
+| Profile | Verified By | Evidence | Status |
+|---|---|---|---|
+| Default | 9 benchmark suites (all TypeScript) | `express-api`, `node-api`, `next-production`, `production-ready`, `react-large`, `react-small`, `typescript-library`, `cloudflare-worker`, `intentionally-broken` | Verified (TypeScript stacks) |
+| API | `node-api`, `express-api` benchmarks; one 2026-11-28 cross-model trial (DeepSeek) on the `tiny-app` fixture | Baseline runs `iter2-inspect-1/2` (NOT READY); DeepSeek trial 91.0, NOT READY | Verified (TS + Python) |
+| Library | `typescript-library` benchmark | READY TO SHIP, 93 | Verified (TypeScript only) |
+| SaaS | `production-ready`, `next-production` benchmarks | READY TO SHIP, 90–94 | Verified (TypeScript only) |
+| Enterprise | — | No dedicated fixture; inherits Default gate behavior (all 13 gates) + compliance security dimension, which is unexercised | Partial (inheritance verified, compliance dimension unverified) |
+| Brand Website | — | No dedicated fixture | Unverified (design only) |
+| Portfolio | — | No dedicated fixture | Unverified (design only) |
+| Browser Extension | — | No dedicated fixture | Unverified (design only) |
+| CLI | — | No dedicated fixture | Unverified (design only) |
+| Open Source | — | No dedicated fixture | Unverified (design only) |
+| Internal Tool | — | No dedicated fixture | Unverified (design only) |
+| Experimental | — | No dedicated fixture | Unverified (design only) |
+
+### Observed profile-selection drift (2026-11-28 cross-model trials)
+
+On the identical `tiny-app` fixture (a Python API-shaped module), three 2026-11-28 cross-model trials selected **three different profiles**: DeepSeek → **API**, Qwen → **Default Certification**, Nemotron → **`mvp` — a profile that does not exist in this catalog**. The `mvp` trial relaxed the Testing gate to "acceptable waivers on all mandatory gates" and produced READY WITH WARNINGS; the other two both produced NOT READY on a mandatory Security gate FAIL. Profile selection is therefore a live cross-model drift vector: identical inputs selected different profiles from different models, and one model invented a profile that changes gate strictness. The closed-set enforcement in Profile Selection (below) is the corrective: from v5.4.0 onward, a detection result matching no catalog profile falls back to Default Certification with the reason recorded, and profiles marked Verified are "verified under the profile that was actually selected," not "verified for any model's selection."
+
 ## Profile Selection
 
 The active profile is selected by:
@@ -183,6 +206,8 @@ The active profile is selected by:
 2. **Automatic detection**: Project Classification Engine selects the best matching profile
 3. **Command-line flag**: `--profile saas`
 4. **Default**: Default Certification (preserves v4.3.0 behavior)
+
+The selected profile must be one of the profiles defined in this catalog (closed set). A detection result that matches no catalog profile falls back to Default Certification with the reason recorded in the report. An unknown profile name in configuration is an error at Phase 0, never a silent fallback.
 
 ## Profile Overrides
 

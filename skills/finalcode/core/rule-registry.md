@@ -62,19 +62,33 @@ The `detection` object specifies how the rule is checked:
 }
 ```
 
+## Registered Rules (Canonical)
+
+The complete set of active core rules ships in `rules/rule-registry.json` at the
+skill root. It is the single machine-readable source of truth for rule identity,
+gate, severity, classification, and lifecycle — every rule FinalCode can raise is
+listed there. Load it at Phase 0 (rule applicability) and Phase 3 (severity /
+classification defaults). CI enforces 1:1 lockstep with
+`benchmarks/rule-stability.json` and `benchmarks/rule-validation-matrix.json`, so
+the file that ships in the skill package and the file the benchmark suite tracks
+are the same 20 rules. Detection criteria remain in the gate checklists
+(`references/gates.md`, `references/security-gate.md`); each rule's
+`checklistRef` points at the checklist that defines HOW its gate is audited.
+
+Framework-scoped rules (for example `RULE-REACT-*`) are declared by framework
+plugins under `plugins/` and merged on top of the core set when the framework is
+detected — they live in the plugin's own `rules.json`, not in the core registry.
+
 ## Rule Registry Format
 
-Rules are canonically documented in the core and reference markdown documents
-(the Quality Gate checklists in `references/gates.md` and `references/security-gate.md`,
-and the lifecycle/format rules in this file). The JSON format below is the
-machine-readable serialization used when a registry is exported or when a plugin
-declares its rules (see `plugins/sdk.md`); a standalone `rule-registry.json` is
-not required by core execution:
+Each entry in `rules/rule-registry.json` follows the schema above. The
+machine-readable serialization is also what a plugin declares in its own rules
+file (see `plugins/sdk.md`). Example of a core entry:
 
 ```json
 {
-  "version": "5.3.1",
-  "lastUpdated": "2026-11-24",
+  "version": "5.4.0",
+  "lastUpdated": "2026-11-28",
   "rules": [
     {
       "ruleId": "RULE-SEC-001",

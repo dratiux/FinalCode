@@ -140,36 +140,30 @@ FinalCode uses a Single Source of Truth (SSOT) architecture. All editable files 
 
 ```
 skills/finalcode/
-├── SKILL.md                     # Skill specification (v5.3.1)
-├── scripts/                     # Deterministic helpers: health_score, validate_findings, report_scaffold (v5.1.0)
+├── SKILL.md                     # Skill specification (v5.4.0)
+├── scripts/                     # Deterministic helpers: health_score, validate_findings, report_scaffold, validate_skill_integrity (v5.1.0+)
 ├── evals/                       # Measurable evals + fixtures (v5.2.0, 5 evals)
+├── rules/
+│   └── rule-registry.json       # Canonical in-package registry: all 20 active rules (v5.4.0)
 ├── core/                        # Core engine + organization intelligence layer
 │   ├── organization-registry.md           # Repository inventory (v5.0.0)
 │   ├── multi-repository-analysis.md       # Cross-repo analysis (v5.0.0)
-│   ├── repository-relationship-engine.md  # Relationship graph (v5.0.0)
-│   ├── shared-library-discovery.md        # Duplicate detection (v5.0.0)
 │   ├── engineering-organization-dashboard.md # Org dashboard (v5.0.0)
 │   ├── organization-roadmap.md            # Org-wide roadmap (v5.0.0)
 │   ├── team-engineering-insights.md       # Team metrics (v5.0.0)
-│   ├── api-ecosystem-analysis.md          # Cross-repo API analysis (v5.0.0)
-│   ├── dependency-graph-v2.md             # Org dependency graph (v5.0.0)
-│   ├── platform-standardization.md        # Standardization (v5.0.0)
-│   ├── release-governance.md              # Multi-repo release tracking (v5.0.0)
 │   ├── organization-memory.md             # Org knowledge (v5.0.0)
 │   ├── organization-benchmark.md          # Internal repo ranking (v5.0.0)
 │   ├── executive-reporting.md             # Executive summaries (v5.0.0)
-│   ├── decision-validation.md             # Intent validation (v4.5.0: observation classification lives in decision-engine.md)
-│   ├── decision-confidence.md             # Decision confidence (v4.5.0)
-│   ├── tradeoff-registry.md               # Trade-off standardization (v4.5.0)
-│   ├── decision-explainability.md         # Recommendation explanation (v4.5.0)
-│   ├── recommendation-roi.md              # Recommendation ROI (v4.5.0)
-│   ├── engineering-recognition.md         # Engineering strengths (v4.5.0)
-│   ├── benchmark-intelligence.md          # Benchmark comparison (v4.5.0)
-│   ├── decision-timeline.md               # Decision history (v4.5.0)
-│   ├── engineering-intent-memory.md       # Intent persistence (v4.5.0)
+│   ├── decision-validation.md             # Phase 0.5 intent validation
+│   ├── decision-confidence.md             # Decision confidence
+│   ├── tradeoff-registry.md               # Trade-off standardization
+│   ├── decision-explainability.md         # Recommendation explanation
+│   ├── recommendation-roi.md              # Recommendation ROI
+│   ├── engineering-recognition.md         # Engineering strengths
+│   ├── decision-timeline.md               # Decision history
 │   ├── decision-engine.md       # Decision pipeline and rule matching
 │   ├── policy-engine.md         # Policy engine and built-in policies
-│   ├── rule-registry.md         # Rule registry and lifecycle
+│   ├── rule-registry.md         # Rule registry format and lifecycle
 │   ├── report-engine.md         # Report engine and section definitions
 │   └── certification-engine.md  # Certification pipeline and validation
 ├── plugins/                     # Plugin layer
@@ -182,6 +176,8 @@ skills/finalcode/
     ├── security-gate.md         # Security gate checklist
     ├── configuration.md         # Configuration schema
     ├── plugins.md               # Plugin architecture
+    ├── capabilities-registry.md # Unified capability registry (supersedes 11 former capability-*.md)
+    ├── workflows.md             # Unified workflow registry
     ├── health-score.md          # Health score formula
     ├── confidence-model.md      # Confidence model 2.0
     ├── finding-classification.md # Finding classification
@@ -189,6 +185,8 @@ skills/finalcode/
     ├── release-engine.md        # Release blocker engine
     └── architecture.md          # System architecture
 ```
+
+Archived component documentation (the 45 legacy v3.x–v4.x capability docs moved outside the package in v5.4.0, plus the earlier unified-registry precursors) lives at the repository root `archive/`, outside the skill package.
 
 ## Configuration
 

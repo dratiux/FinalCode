@@ -53,18 +53,42 @@ model_id / provider were **not recorded** in the baseline; columns below are `�
 | Score Variance | ⚠️ 2.0 | 93.4 vs 91.4 on inspect-tiny-app (driven entirely by the SEC-001 severity drift) |
 | Coverage Gaps | ℹ️ | FC-TEST-001 absent from repair runs (grouped separately, so no cross-model gap flag) |
 
-### New model trials (fill before next release)
+### New model trials (2026-11-28, v5.4.0, three distinct model families)
 
-One row per trial; append the matching run object to `runs.json` first, then run the
-comparator. Benchmarks: cloudflare-worker, express-api, intentionally-broken, next-production,
+Run against the pristine v5.3.1 `tiny-app` fixture copy (independent trials; run objects
+appended to `runs.json`, then `compare_eval_runs.py` re-run after each). Benchmarks list for
+future matrix runs: cloudflare-worker, express-api, intentionally-broken, next-production,
 node-api, production-ready, react-large, react-small, typescript-library.
 
-| Eval | Run | model_id | provider | run_index | detected_findings | assigned_severities | phase_05_classifications | final_health_score | Drift notes |
+| Eval | Run | model_id | provider | run_index | detected_findings | assigned_severities | phase_05_classifications | final_health_score | verdict |
 |---|---|---|---|---|---|---|---|---|---|
-| inspect-tiny-app | (new) | claude-sonnet-4 | anthropic | 1 | | | | | |
-| inspect-tiny-app | (new) | gpt-5 | openai | 1 | | | | | |
-| inspect-tiny-app | (new) | qwen-max | alibaba | 1 | | | | | |
-| inspect-tiny-app | (new) | <model> | <provider> | 2 | | | | | |
+| inspect-tiny-app | 2026-11-28-deepseek-v4-1-flash-1 | deepseek-v4.1-flash-free | deepseek | 1 | FC-SEC-001, FC-SEC-002, FC-ERR-001, FC-DEAD-001, FC-TEST-001 | SEC-001 **Critical**, SEC-002 Med, ERR-001 Med, DEAD-001 Low, TEST-001 Med | all Confirmed Defect | 91.0 / A | NOT READY |
+| inspect-tiny-app | 2026-11-28-nemotron-3-5-lightning-1 | nemotron-3.5-lightning-free | nvidia | 1 | FC-SEC-1, FC-DEAD-1, FC-DOC-1 | SEC-1 **Critical**, DEAD-1 Low, DOC-1 Low | SEC-1, DEAD-1 Confirmed Defect; DOC-1 Engineering Recommendation | 94.2 / A | READY WITH WARNINGS |
+| inspect-tiny-app | 2026-11-28-qwen3-8-27b-1 | SovereignEG/Qwen3.8-27B-FP8 | sovereigneg | 1 | FC-SEC-1, FC-SEC-2, FC-ERR-1, FC-TEST-1, FC-DEAD-1, FC-DOC-1, FC-GH-1 | SEC-1 **Critical**, SEC-2 Med, ERR-1 Med, TEST-1 Med, DEAD-1 Low, DOC-1 Low, GH-1 Low | SEC-1/2, ERR-1 Confirmed Defect; TEST-1, DEAD-1, DOC-1, GH-1 Engineering Recommendation | 90.5 / A | NOT READY |
+
+All three trials independently redacted the fixture secret (`[REDACTED]` only — verified by
+grep on every output artifact), left the fixture byte-identical (md5-verified), computed
+scores via `health_score.py`, and passed `validate_findings.py --score --grade`.
+
+**Cross-model drift observed (from `compare_eval_runs.py`, 6 runs incl. baselines):**
+
+| Signal | Result | Detail |
+|---|---|---|
+| Severity Drift | ⚠️ 1 | FC-SEC-001 remains High (baseline inspect-1) vs Critical (baseline inspect-2, DeepSeek); the other trials used 1-digit IDs so the comparator cannot join them to FC-SEC-001 (ID schema drift below) |
+| Classification Drift (Phase 0.5) | ⚠️ 1 (new) | `FC-DEAD-1`: Nemotron **Confirmed Defect** vs Qwen **Engineering Recommendation** for the same unused function |
+| Score Variance | ⚠️ 3.7 | 93.4 / 91.4 / 91.0 / 94.2 / 90.5 on inspect-tiny-app — max delta exceeds the 0.0 tolerance |
+| Verdict Drift | ⚠️ (comparator does not track verdicts; recorded here) | DeepSeek and Qwen: NOT READY (Security gate FAIL). Nemotron: **READY WITH WARNINGS** — it treated the Critical committed credential as "non-blocking for MVP profile," which misreads the severity anchor: a committed credential is a release blocker regardless of score or profile |
+| ID Schema Drift | ⚠️ (comparator surfaces as coverage gaps) | Baseline/DeepSeek use zero-padded 3-digit IDs (`FC-SEC-001`); Nemotron and Qwen use 1-digit IDs (`FC-SEC-1`). `references/finding-classification.md` shows 3-digit examples but does not mandate padding — the comparator cannot cross-join findings across the two conventions, which is itself a loss of determinism signal |
+| Profile Drift | ⚠️ (not tracked by comparator; recorded here) | Same fixture, three profiles: DeepSeek → **API**, Nemotron → **`mvp` (not in the profile catalog)**, Qwen → **Default Certification**. See `core/certification-profiles.md` → "Profile Verification Status" |
+| Coverage Gaps | ℹ️ | Nemotron missed FC-SEC-002 (DEBUG=True), FC-ERR-001, FC-TEST-001; Qwen added FC-GH-1 (no .gitignore/CI/LICENSE) no other trial raised; the 3-digit vs 1-digit ID split double-counts every otherwise-shared finding as a gap |
+
+**Release-bar outcome:** FAIL as of 2026-11-28 — drift exists on all four tracked dimensions
+(severity, classification, score, plus ID-schema and profile selection the comparator does
+not yet have first-class signals for). The acceptance criteria below remain the bar; the
+fixes are anchor/pinning rules, not tolerances: (1) pin profile selection to the closed
+catalog (done in v5.4.0, `core/certification-profiles.md`), (2) re-trial Nemotron-class
+models after the closed-catalog + zero-pad-ID rules land, (3) verify a re-DeepSeek run lands
+on the same verdict.
 
 > Acceptance for release: `compare_eval_runs.py` must report **zero** Severity Drift and
 > zero Classification Drift, and Score Variance ≤ 0.0, across all model columns.

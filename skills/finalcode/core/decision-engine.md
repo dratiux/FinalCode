@@ -23,37 +23,37 @@ Repository Intelligence (v3.2.0)
        ↓
 Repository Profile (v3.2.0)
        ↓
-Evidence Collection
+1. Evidence Collection
        ↓
-Rule Matching
+2. Rule Matching
        ↓
-Context Collection (v3.0.0)
+3. Context Collection (v3.0.0)
        ↓
-False Positive Check (v3.0.0)
+4. False Positive Check (v3.0.0)
        ↓
-Risk Analysis
+5. Risk Analysis
        ↓
-Classification
+6. Classification
        ↓
-Severity Calibration
+7. Severity Calibration
        ↓
-Finding Correlation (v3.2.0)
+8. Finding Correlation (v3.2.0)
        ↓
-Engineering Trade-off Analysis (v3.2.0)
+9. Engineering Trade-off Analysis (v3.2.0)
        ↓
-Release Impact Assessment
+10. Release Impact Assessment
        ↓
-Confidence Evaluation (v3.2.0)
+11. Confidence Evaluation (v3.2.0)
        ↓
-Business Impact (v3.2.0)
+12. Business Impact (v3.2.0)
        ↓
-Engineering Impact (v3.2.0)
+13. Engineering Impact (v3.2.0)
        ↓
-Certification Decision
+14. Certification Decision
        ↓
-Execution Planning (v3.2.0)
+15. Execution Planning (v3.2.0)
        ↓
-Report Generation
+16. Report Generation
 ```
 
 ### Pipeline Stages
@@ -85,7 +85,7 @@ Match evidence against applicable rules:
 
 **Rule:** Each finding must match at least one rule. If no rule matches, the observation is not a finding.
 
-#### 2.5. Context Collection (v3.0.0)
+#### 3. Context Collection (v3.0.0)
 
 Collect context for context-aware analysis:
 
@@ -107,7 +107,7 @@ Collect context for context-aware analysis:
 
 **Rule:** Context collection must occur before false positive check. Context informs interpretation of findings.
 
-#### 2.6. False Positive Check (v3.0.0)
+#### 4. False Positive Check (v3.0.0)
 
 Check findings against known false positive patterns:
 
@@ -138,7 +138,7 @@ Check findings against known false positive patterns:
 
 **Rule:** False positive check must occur before risk analysis. Findings with confidence below 30% are filtered as false positives. Findings with confidence between 30% and 50% are flagged for manual review.
 
-#### 3. Risk Analysis
+#### 5. Risk Analysis
 
 Evaluate the engineering risk:
 
@@ -162,7 +162,7 @@ Evaluate the engineering risk:
 | Low | Medium | Low |
 | Low | Low | Informational |
 
-#### 4. Classification
+#### 6. Classification
 
 Classify the finding into exactly one category:
 
@@ -176,7 +176,7 @@ Classify the finding into exactly one category:
 
 **Rule:** Only Confirmed Defect and Security Vulnerability may fail a mandatory Quality Gate or block certification.
 
-#### 5. Severity Calibration
+#### 7. Severity Calibration
 
 Assign severity based on actual engineering impact:
 
@@ -190,20 +190,7 @@ Assign severity based on actual engineering impact:
 
 **Rule:** Every severity must include justification explaining why that level was chosen based on actual engineering impact.
 
-#### 6. Release Impact Assessment
-
-Determine release impact using the Release Blocker Engine:
-
-| Classification | Release Impact |
-|---|---|
-| Release Blocker | Always blocks release |
-| Conditional Blocker | Blocks only when specific conditions apply |
-| Engineering Recommendation | Never blocks release |
-| Informational | Never blocks release |
-
-**Rule:** Never block a release unless the blocking condition is explicitly documented.
-
-#### 10. Finding Correlation (v3.2.0)
+#### 8. Finding Correlation (v3.2.0)
 
 Correlate findings to identify relationships and root causes:
 
@@ -221,7 +208,7 @@ Correlate findings to identify relationships and root causes:
 
 **Rule:** Correlation must occur before trade-off analysis to enable consolidated recommendations.
 
-#### 11. Engineering Trade-off Analysis (v3.2.0)
+#### 9. Engineering Trade-off Analysis (v3.2.0)
 
 Evaluate trade-offs for each recommendation:
 
@@ -243,7 +230,20 @@ Evaluate trade-offs for each recommendation:
 
 **Rule:** Every recommendation must include trade-off analysis when multiple solutions exist.
 
-#### 12. Confidence Evaluation (v3.2.0)
+#### 10. Release Impact Assessment
+
+Determine release impact using the Release Blocker Engine:
+
+| Classification | Release Impact |
+|---|---|
+| Release Blocker | Always blocks release |
+| Conditional Blocker | Blocks only when specific conditions apply |
+| Engineering Recommendation | Never blocks release |
+| Informational | Never blocks release |
+
+**Rule:** Never block a release unless the blocking condition is explicitly documented.
+
+#### 11. Confidence Evaluation (v3.2.0)
 
 Evaluate confidence in each finding:
 
@@ -261,7 +261,7 @@ Evaluate confidence in each finding:
 
 **Rule:** Confidence must be justified with specific factors.
 
-#### 13. Business Impact (v3.2.0)
+#### 12. Business Impact (v3.2.0)
 
 Evaluate business impact of each finding:
 
@@ -278,7 +278,7 @@ Evaluate business impact of each finding:
 
 **Rule:** Business impact must be justified with specific reasoning.
 
-#### 14. Engineering Impact (v3.2.0)
+#### 13. Engineering Impact (v3.2.0)
 
 Evaluate engineering impact of each finding:
 
@@ -295,7 +295,7 @@ Evaluate engineering impact of each finding:
 
 **Rule:** Engineering impact must be justified with specific reasoning.
 
-#### 15. Certification Decision (v3.2.0)
+#### 14. Certification Decision (v3.2.0)
 
 Make certification decision based on all previous stages:
 
@@ -314,7 +314,7 @@ Make certification decision based on all previous stages:
 
 **Rule:** Certification decision must be traceable to all previous stages.
 
-#### 16. Execution Planning (v3.2.0)
+#### 15. Execution Planning (v3.2.0)
 
 Generate implementation roadmap:
 
@@ -333,7 +333,7 @@ Generate implementation roadmap:
 
 **Rule:** Execution plan must be prioritized by impact and effort.
 
-#### 7. Report Generation
+#### 16. Report Generation
 
 Generate the finding entry in the report:
 
