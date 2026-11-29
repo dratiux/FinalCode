@@ -11,8 +11,8 @@
 
 ```
 skills/finalcode/
-├── SKILL.md                     # Main skill specification
-├── core/                        # Core engine layer
+├── SKILL.md                     # Main skill specification (router)
+├── core/                        # Core engine layer (full set in SKILL.md Docs Index)
 │   ├── decision-engine.md
 │   ├── policy-engine.md
 │   ├── rule-registry.md
@@ -22,18 +22,11 @@ skills/finalcode/
 │   ├── sdk.md
 │   ├── profiles.md
 │   └── marketplace.md
-└── references/                  # Reference documentation
-    ├── examples.md
-    ├── gates.md
-    ├── security-gate.md
-    ├── configuration.md
-    ├── plugins.md
-    ├── health-score.md
-    ├── confidence-model.md
-    ├── finding-classification.md
-    ├── explainability.md
-    ├── release-engine.md
-    └── architecture.md
+├── references/                  # Reference documentation (full set in SKILL.md Docs Index)
+├── rules/                       # Machine-readable rule registry (CI-locked to benchmarks/)
+│   └── rule-registry.json
+├── scripts/                     # Deterministic stdlib-only Python helpers, each with --self-test
+└── evals/                       # Trial fixtures, run log store, results
 ```
 
 ## Coding Standards
@@ -105,6 +98,27 @@ Include:
 - Which files were modified
 - Whether behavior changed or only documentation
 - Whether backward compatibility is maintained
+
+## Releasing
+
+Releases are cut from `main` only, after all checks pass. Established since v3.2.0; every existing release on GitHub follows it.
+
+1. **Version bump (one commit on `main`)** — set the new version in `skills/finalcode/SKILL.md`, the `version` field in `skills/finalcode/rules/rule-registry.json`, `skills/finalcode/core/rule-registry.md`, and `skills/finalcode/references/architecture.md`; add a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` (Keep a Changelog format: Added / Changed / Fixed / Removed).
+2. **Tag** — `vX.Y.Z` (semver, lowercase `v`, no suffixes), created as part of the release step below, targeting the release commit.
+3. **Release title** — exactly `FinalCode vX.Y.Z — <theme>`. The `FinalCode` prefix is always present, the separator is an em dash, and the theme is copied from the release's headline change in that version's CHANGELOG section — never invented.
+4. **Release notes** — mirror the CHANGELOG section structure (Added / Changed / Fixed / Removed) and end with a `## Verification` section listing the pre-release check results (`validate_skill_integrity.py`, all `--self-test` runs, `validate-regression.py`).
+
+Create the tag and release together, so the tag exists at the moment the release is published:
+
+```bash
+gh release create vX.Y.Z --target main --title "FinalCode vX.Y.Z — <theme>" --notes-file <notes.md>
+```
+
+### Release anti-patterns (do not do these)
+
+- **Never rename or delete a published tag.** Tags are referenced by commits, releases, and external links; renaming breaks all of them. If the release *title* is wrong, fix the title only: `gh release edit vX.Y.Z --title "..."`.
+- **Never cut a release before the version-bump commit is on `main`** — the tag must point at a commit whose SKILL.md, registry, and CHANGELOG already agree on the version.
+- **Never omit the `FinalCode` prefix or the theme** in the title (both were missing in pre-5.3.1 releases and had to be repaired in place).
 
 ## Review Checklist
 
