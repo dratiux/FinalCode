@@ -61,6 +61,8 @@ pnpm-lock.yaml
 # Local agent/environment artifacts (not part of FinalCode)
 .agents/
 skills-lock.json
+AGENTS.md
+AI-CONTEXT.md
 
 # Python bytecode (skill scripts are stdlib-only; imports/tests generate these)
 __pycache__/
