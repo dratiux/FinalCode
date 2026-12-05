@@ -140,20 +140,20 @@ FinalCode uses a Single Source of Truth (SSOT) architecture. All editable files 
 
 ```
 skills/finalcode/
-├── SKILL.md                     # Skill specification (v5.4.0)
-├── scripts/                     # Deterministic helpers: health_score, validate_findings, report_scaffold, validate_skill_integrity (v5.1.0+)
-├── evals/                       # Measurable evals + fixtures (v5.2.0, 5 evals)
+├── SKILL.md                     # Skill specification
+├── scripts/                     # Deterministic helpers: health_score, validate_findings, report_scaffold, validate_skill_integrity
+├── evals/                       # Measurable evals + fixtures (5 evals)
 ├── rules/
-│   └── rule-registry.json       # Canonical in-package registry: all 20 active rules (v5.4.0)
+│   └── rule-registry.json       # Canonical in-package registry: all 20 active rules
 ├── core/                        # Core engine + organization intelligence layer
-│   ├── organization-registry.md           # Repository inventory (v5.0.0)
-│   ├── multi-repository-analysis.md       # Cross-repo analysis (v5.0.0)
-│   ├── engineering-organization-dashboard.md # Org dashboard (v5.0.0)
-│   ├── organization-roadmap.md            # Org-wide roadmap (v5.0.0)
-│   ├── team-engineering-insights.md       # Team metrics (v5.0.0)
-│   ├── organization-memory.md             # Org knowledge (v5.0.0)
-│   ├── organization-benchmark.md          # Internal repo ranking (v5.0.0)
-│   ├── executive-reporting.md             # Executive summaries (v5.0.0)
+│   ├── organization-registry.md           # Repository inventory
+│   ├── multi-repository-analysis.md       # Cross-repo analysis
+│   ├── engineering-organization-dashboard.md # Org dashboard
+│   ├── organization-roadmap.md            # Org-wide roadmap
+│   ├── team-engineering-insights.md       # Team metrics
+│   ├── organization-memory.md             # Org knowledge
+│   ├── organization-benchmark.md          # Internal repo ranking
+│   ├── executive-reporting.md             # Executive summaries
 │   ├── decision-validation.md             # Phase 0.5 intent validation
 │   ├── decision-confidence.md             # Decision confidence
 │   ├── tradeoff-registry.md               # Trade-off standardization
@@ -186,7 +186,7 @@ skills/finalcode/
     └── architecture.md          # System architecture
 ```
 
-Archived component documentation (the 45 legacy v3.x–v4.x capability docs moved outside the package in v5.4.0, plus the earlier unified-registry precursors) lives at the repository root `archive/`, outside the skill package.
+Archived component documentation (45 legacy capability docs from earlier generations, plus the earlier unified-registry precursors) lives at the repository root `archive/`, outside the skill package.
 
 ## Configuration
 
