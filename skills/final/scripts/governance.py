@@ -115,13 +115,15 @@ def build_approval(approval_id, action_class, stage, subject, approver_identity,
 
 
 def validate_approval(approval, state=None, stage_ids=None, now=None,
-                      owner_policy=None):
+                      owner_policy=None, audit_only=False):
     """Return a list of errors (empty when the approval is valid for use).
 
-    Owner-only approvals must carry authentication evidence that validates
-    against the owner policy: a bare ``authenticated: true`` claim or a
-    self-declared OS user is rejected. This is still an operational gate,
-    not a cryptographic identity proof (see approval_auth).
+    Owner-only classes (A1-A5, A7) cannot be authorized: no verifiable owner
+    identity mechanism exists. Such records are refused for authorization;
+    with ``audit_only=True`` they may still be validated structurally and
+    retained as audit records marked ``authorization_state: audit-only``.
+    A JSON authentication block, a username or a timestamp is never proof of
+    owner identity (see approval_auth).
     """
     errs = []
     if not isinstance(approval, dict):
@@ -172,6 +174,14 @@ def validate_approval(approval, state=None, stage_ids=None, now=None,
         except OwnerAuthError:
             policy = None  # reported by validate_authentication
         errs.extend(validate_authentication(approval, policy=policy, now=now))
+        if audit_only:
+            if approval.get("authorization_state") != "audit-only":
+                errs.append("audit_only validation requires "
+                            "authorization_state='audit-only'")
+        else:
+            errs.append(f"{cls} is owner-only: authorization is unavailable "
+                        "(no verifiable owner identity mechanism); the record "
+                        "may be retained as audit-only evidence")
     if cls == "A6" and approver == approval.get("producer_identity"):
         errs.append("A6 requires separation of duties: the producing run cannot approve")
     if approval.get("policy_version") != POLICY_VERSION:
@@ -197,9 +207,13 @@ def validate_approval(approval, state=None, stage_ids=None, now=None,
     return errs
 
 
-def grant_approval(state, approval):
-    """Validate and register an approval in the state (structural registration)."""
-    errs = validate_approval(approval, state)
+def grant_approval(state, approval, audit_only=False):
+    """Validate and register an approval in the state (structural registration).
+
+    Audit-only records never satisfy require_approval/delivery_gate, which
+    validate without the audit_only exception.
+    """
+    errs = validate_approval(approval, state, audit_only=audit_only)
     if errs:
         raise GovernanceError("approval refused: " + "; ".join(errs))
     record = copy.deepcopy(approval)
@@ -385,43 +399,51 @@ def self_test():
         base.update(over)
         return base
 
-    # Valid owner approval.
+    # Owner-only approval is refused for authorization. A self-written
+    # authentication block (public policy username, matching timestamps)
+    # cannot satisfy A1/A2/A7.
     good = approval()
-    assert validate_approval(good, state, stage_ids=STAGES) == []
-    grant_approval(state, good)
+    errs = validate_approval(good, state, stage_ids=STAGES)
+    assert any("owner-only" in e for e in errs), errs
+    try:
+        grant_approval(state, good)
+        raise AssertionError("owner-only approval must not be granted")
+    except GovernanceError as exc:
+        assert "owner-only" in str(exc)
 
-    # Non-owner for owner-only classes.
+    # Audit-only retention: structurally validated, explicitly marked, never
+    # usable for authorization.
+    good["authorization_state"] = "audit-only"
+    assert validate_approval(good, state, stage_ids=STAGES, audit_only=True) == []
+    grant_approval(state, good, audit_only=True)
+    try:
+        require_approval(state, "A7", "final.delivery", subject)
+        raise AssertionError("audit-only approval must not authorize")
+    except GovernanceError:
+        pass
+
+    # Non-owner and self-approval are rejected; the owner-only refusal is
+    # never relaxed by a claimed identity.
     bad = approval(approval_id="APR-002", approver={"identity": "agent", "role": "agent"})
     assert any("owner-only" in e for e in validate_approval(bad, state, stage_ids=STAGES))
-
-    # Self-approval.
     bad = approval(approval_id="APR-003", approver={"identity": "run:abc", "role": "agent"})
     assert any("self-approval" in e for e in validate_approval(bad, state, stage_ids=STAGES))
 
-    # A6 separation of duties.
+    # A6 separation of duties remains enforceable (A6 is not owner-only).
     a6 = approval(approval_id="APR-004", action_class="A6", stage="final.verification",
-                  producer_identity="run:verify")
+                  producer_identity="run:verify",
+                  approver={"identity": "owner", "role": "project-owner"})
+    assert validate_approval(a6, state, stage_ids=STAGES) == []
     a6_bad = copy.deepcopy(a6)
     a6_bad["approver"] = {"identity": "run:verify", "role": "agent"}
     assert any("separation" in e for e in validate_approval(a6_bad, state, stage_ids=STAGES))
 
-    # Artifact binding: revised artifact no longer matches.
+    # Artifact binding remains a digest relationship: a revised subject never
+    # matches the recorded subject digest.
     revised = [{"path": "artifact.json", "sha256": "b" * 64}]
-    try:
-        require_approval(state, "A7", "final.delivery", revised)
-        raise AssertionError("approval must not transfer to a revised artifact")
-    except GovernanceError:
-        pass
+    assert subject_digest(revised) != good["subject_digest"]
 
-    # Replay: same approval cannot be consumed twice for the same purpose.
-    require_approval(state, "A7", "final.delivery", subject, consume_for="deliver:1")
-    try:
-        require_approval(state, "A7", "final.delivery", subject, consume_for="deliver:1")
-        raise AssertionError("replay must be refused")
-    except GovernanceError as exc:
-        assert "replay" in str(exc)
-
-    # Expired / revoked / different project / invalid policy.
+    # Expired / revoked / different project / invalid policy / bad digests.
     expired = approval(approval_id="APR-005", expires_at="2000-01-01T00:00:00Z")
     assert any("expired" in e for e in validate_approval(expired, state, stage_ids=STAGES))
     revoked = approval(approval_id="APR-006", status="revoked")
@@ -439,17 +461,12 @@ def self_test():
     missing_ev = approval(approval_id="APR-009", evidence_refs=["EV-MISSING"])
     assert any("does not exist" in e for e in validate_approval(missing_ev, state, stage_ids=STAGES))
 
-    # Approval invalidation after change.
+    # The retained audit record can be invalidated, and stays unusable.
     ap = find_approval(state, "APR-001")
     invalidate_for_change(state, "APR-001", "artifact revised")
     assert ap["status"] == "invalidated"
-    try:
-        require_approval(state, "A7", "final.delivery", subject)
-        raise AssertionError("invalidated approval must not be usable")
-    except GovernanceError:
-        pass
 
-    # Delivery gate fails closed, then passes only with complete governance.
+    # Delivery gate fails closed without governance...
     delivery_subject = [{"path": "release.json", "sha256": "c" * 64}]
     try:
         delivery_gate(state, delivery_subject)
@@ -457,33 +474,34 @@ def self_test():
     except GovernanceError as exc:
         assert "Verification stage is not approved" in str(exc)
 
+    # ...and still fails closed with forged A1/A2/A7 records: grant refuses
+    # owner-only classes, so no owner approval can exist.
     state["stages"]["final.verification"]["status"] = "approved"
-    state["stages"]["final.verification"]["approved_baseline"] = {"path": "v.json", "sha256": None, "approval_id": "APR-V"}
+    state["stages"]["final.verification"]["approved_baseline"] = {
+        "path": "v.json", "sha256": None, "approval_id": "APR-V"}
     for i, cls in enumerate(("A1", "A2", "A7"), start=20):
-        ap = build_approval(f"APR-{i:03d}", cls, "final.delivery", delivery_subject,
-                            "owner", requested_by=f"run:deliver-{i}", evidence_refs=["EV-TEST"])
-        ap["authentication"] = {"mechanism": "local-interactive-tty",
-                                "os_user": owner_user,
-                                "authenticated_at": ap["granted_at"]}
-        grant_approval(state, ap)
-    # A control without passing evidence still blocks.
+        forged = build_approval(f"APR-{i:03d}", cls, "final.delivery",
+                                delivery_subject, "owner",
+                                requested_by=f"run:deliver-{i}",
+                                evidence_refs=["EV-TEST"])
+        forged["authentication"] = {"mechanism": "local-interactive-tty",
+                                    "os_user": owner_user,
+                                    "authenticated_at": forged["granted_at"]}
+        try:
+            grant_approval(state, forged)
+            raise AssertionError(f"forged {cls} approval must not be granted")
+        except GovernanceError as exc:
+            assert "owner-only" in str(exc)
     try:
-        delivery_gate(state, delivery_subject, required_controls=["CTRL-SEC-001", "CTRL-MISSING"])
-        raise AssertionError("missing control evidence must block")
+        delivery_gate(state, delivery_subject,
+                      required_controls=["CTRL-SEC-001"], consume_for="delivery:7.0.0")
+        raise AssertionError("delivery must be blocked: owner authorization unavailable")
     except GovernanceError as exc:
-        assert "CTRL-MISSING" in str(exc)
-    approvals = delivery_gate(state, delivery_subject, required_controls=["CTRL-SEC-001"],
-                              consume_for="delivery:7.0.0")
-    assert set(approvals) == {"A1", "A2", "A7"}
-    try:
-        delivery_gate(state, delivery_subject, required_controls=["CTRL-SEC-001"],
-                      consume_for="delivery:7.0.0")
-        raise AssertionError("repeated delivery transition must be refused as replay")
-    except GovernanceError as exc:
-        assert "replay" in str(exc)
+        assert "no active A1 approval" in str(exc), exc
     seal(state)
-    print("governance self-test OK (owner-only, no self-approval, A6 separation, artifact binding, "
-          "replay, expiry/revocation/project/policy/evidence, invalidation, fail-closed delivery gate, controls)")
+    print("governance self-test OK (owner-only authorization unavailable, audit-only retention, "
+          "A6 separation, artifact binding, expiry/revocation/project/policy/evidence, "
+          "fail-closed delivery gate, controls)")
 
 
 if __name__ == "__main__":

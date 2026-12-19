@@ -509,9 +509,12 @@ def self_test():
     approvals = [_approval(manifest, evidence, "final.delivery", "A1", "APR-TEST-1"),
                  _approval(manifest, evidence, "final.delivery", "A2", "APR-TEST-2"),
                  _approval(manifest, evidence, "final.delivery", "A7", "APR-TEST-3")]
+    # Owner-only records can no longer be valid, so presenting them blocks
+    # instead of advancing to READY_FOR_OWNER_APPROVAL.
     d = evaluate(manifest, evidence, approvals=approvals, controls=controls)
-    assert d["decision"] == "READY_FOR_OWNER_APPROVAL", d["decision"]
+    assert d["decision"] == "BLOCKED", d["decision"]
     assert d["approvals"]["final.verification:A1"] == "pending"
+    assert d["approvals"]["final.delivery:A1"] == "invalid"
 
     # 4. Missing control evidence -> blocked.
     ev = copy.deepcopy(evidence); ev["controls"] = [c for c in ev["controls"] if c["control_id"] != "CTRL-SEC-001"]
@@ -534,7 +537,7 @@ def self_test():
     for missing in ("final.delivery:A1", "final.delivery:A2", "final.delivery:A7"):
         subset = [a for a in approvals if f"{a['stage']}:{a['action_class']}" != missing]
         d = evaluate(manifest, evidence, approvals=subset, controls=controls)
-        assert d["decision"] == "READY_FOR_OWNER_APPROVAL", (missing, d["decision"])
+        assert d["decision"] == "BLOCKED", (missing, d["decision"])
         assert d["gate"]["status"] == "refused"
 
     # 9. Stale approval after artifact modification -> invalid, never APPROVED.
@@ -556,13 +559,17 @@ def self_test():
     ev = copy.deepcopy(evidence); ev["controls"] = ev["controls"][:-1]
     assert evaluate(manifest, ev, controls=controls)["decision"] == "BLOCKED"
 
-    # Full fixture with all four owner approvals -> APPROVED (test-only, in memory).
+    # All four owner records -> never APPROVED: owner authorization is
+    # unavailable (no verifiable owner identity mechanism).
     full = [_approval(manifest, evidence, "final.verification", "A1", "APR-TEST-V1"),
             _approval(manifest, evidence, "final.delivery", "A1", "APR-TEST-1"),
             _approval(manifest, evidence, "final.delivery", "A2", "APR-TEST-2"),
             _approval(manifest, evidence, "final.delivery", "A7", "APR-TEST-3")]
     d = evaluate(manifest, evidence, approvals=full, controls=controls)
-    assert d["decision"] == "APPROVED", (d["decision"], d["gate"], [c for c in d["conditions"] if c["status"] != "pass"])
+    assert d["decision"] == "BLOCKED", d["decision"]
+    assert d["gate"]["status"] == "refused"
+    assert any("owner-only" in (c.get("detail") or "")
+               for c in d["conditions"] if c["severity"] == "owner")
 
     # Revoked approval -> REJECTED.
     revoked = [dict(a, status="revoked") if a["action_class"] == "A7" else a for a in full]

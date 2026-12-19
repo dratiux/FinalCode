@@ -96,7 +96,18 @@ def self_test():
             subject = [{"path": f"stage:{sid}",
                         "sha256": hashlib.sha256(f"{sid}-{state['revision']}".encode()).hexdigest()}]
             for cls in ("A1", "A2"):
-                governance.grant_approval(state, _test_approval(sid, cls, subject, evidence_id))
+                # Owner-only authorization is unavailable: a self-written
+                # record must be refused, and only an audit-only record can
+                # be retained (it never authorizes the stage).
+                try:
+                    governance.grant_approval(
+                        state, _test_approval(sid, cls, subject, evidence_id))
+                    raise AssertionError("owner-only approval must not authorize")
+                except governance.GovernanceError:
+                    pass
+                audit = _test_approval(sid, cls, subject, evidence_id)
+                audit["authorization_state"] = "audit-only"
+                governance.grant_approval(state, audit, audit_only=True)
 
             # A stage cannot be approved without its baseline.
             try:
@@ -143,7 +154,7 @@ def self_test():
         delivery_script = HERE.parents[3] / "final-delivery" / "scripts" / "delivery_stage.py"
         assert delivery_script.is_file()
         print("end-to-end workflow self-test OK (orchestration entry, eight stages, independence, "
-              "governance-bound approval, fail-closed prerequisites, state continuity, invalidation, "
+              "refused owner-only approval, audit-only retention, fail-closed prerequisites, state continuity, invalidation, "
               "corruption rejection)")
     finally:
         import shutil

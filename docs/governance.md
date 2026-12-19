@@ -61,6 +61,14 @@ accept `security_exception` or scanner dispositions as authorization, even
 with a well-formed A5 record. Findings are remediated or evidenced; they are
 not downgraded by a JSON authentication block.
 
+The same rule applies to owner-only governance classes (A1–A5, A7):
+`validate_approval` refuses them for authorization, `grant_approval` cannot
+register them as active approvals, and `delivery_gate` fails closed. A record
+may be retained for the audit trail with
+`authorization_state: audit-only`; such a record never satisfies
+`require_approval` or Delivery authorization. Non-owner classes (for example
+A6, with separation of duties) remain enforceable.
+
 ## Invalidation
 
 An approval is invalidated when its subject changes, when an upstream revision

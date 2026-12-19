@@ -149,6 +149,7 @@ def build_approval(action_class, stage, version, release_commit, release_subject
         # Governance requires the canonical owner identity for owner-only
         # classes. The authenticated OS user is recorded separately for audit.
         "approver": {"identity": "owner", "role": "project-owner"},
+        "authorization_state": "audit-only",
         "authentication": {"mechanism": "local-interactive-tty",
                            "os_user": owner,
                            "authenticated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
@@ -180,7 +181,8 @@ def create_interactive(args, input_fn=input, status=None):
                               args.evidence_digest, args.controls_digest,
                               args.checklist_digest, args.policy_version,
                               args.approval_id, status["local_user"])
-    errs = validate_approval(approval, owner_policy=status.get("policy_path"))
+    errs = validate_approval(approval, owner_policy=status.get("policy_path"),
+                             audit_only=True)
     if errs:
         raise ValueError("approval would be invalid: " + "; ".join(errs))
     print("Approval requested:")
@@ -206,7 +208,8 @@ def create_interactive(args, input_fn=input, status=None):
     # malformed or untrusted authentication block must never survive on disk.
     try:
         written = json.loads(target.read_text(encoding="utf-8"))
-        post_errs = validate_approval(written, owner_policy=status.get("policy_path"))
+        post_errs = validate_approval(written, owner_policy=status.get("policy_path"),
+                                      audit_only=True)
     except (OSError, ValueError) as exc:
         post_errs = [f"written approval unreadable: {exc}"]
     if post_errs:
@@ -215,7 +218,7 @@ def create_interactive(args, input_fn=input, status=None):
                               "; ".join(post_errs))
     _audit(out_dir, f"GRANTED {approval['approval_id']} {approval['action_class']} "
                     f"{approval['subject_digest']} by {status['local_user']}")
-    print(f"wrote {target}")
+    print(f"wrote {target} (audit-only: cannot authorize an owner-only decision)")
     return approval
 
 
@@ -250,6 +253,7 @@ def build_security_exception_approval(*, target, scope, reason, findings,
         "project_id": PROJECT_ID,
         "decision": "granted", "status": "active",
         "approver": {"identity": "owner", "role": "project-owner"},
+        "authorization_state": "audit-only",
         "authentication": {"mechanism": approval_auth.AUTH_MECHANISM,
                            "os_user": owner, "authenticated_at": stamp},
         "requested_by": "run:owner-approval-interface",
@@ -329,7 +333,7 @@ def create_security_exception(args, input_fn=input, status=None):
                               "; ".join(post_errs))
     _audit(out_dir, f"GRANTED {approval['approval_id']} A5 "
                     f"{approval['subject_digest']} by {status['local_user']}")
-    print(f"wrote {target}")
+    print(f"wrote {target} (audit-only: cannot authorize an owner-only decision)")
     return approval
 
 
@@ -389,6 +393,7 @@ def self_test():
                                     status={"ready": True, "local_user": "owner-x", "missing": [],
                                     "policy_path": str(policy)})
         assert record["approver"]["identity"] == "owner"
+        assert record["authorization_state"] == "audit-only"
         assert record["authentication"]["os_user"] == "owner-x"
         assert (tmp / "out" / "APR-TEST-001.json").is_file()
         assert oct((tmp / "out" / "APR-TEST-001.json").stat().st_mode & 0o777) == "0o600"

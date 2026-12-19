@@ -101,7 +101,7 @@ Consequential actions need approvals. Routine reasoning does not.
 
 An approval record (`final.approval/1`) binds the action, project, stage, artifacts and their SHA-256 digests, the release commit, the evidence set, the controls and checklist evaluation, the policy version and a timestamp. If a bound artifact changes, the approval is invalid. Denied, expired and revoked approvals are kept in the record. No stage can approve its own output, and Delivery refuses to proceed without complete governance evidence.
 
-Approvals are integrity-bound records, not cryptographically signed identities: the project does not claim non-repudiation without a real trusted identity mechanism.
+Approvals are integrity-bound records, not cryptographically signed identities: the project does not claim non-repudiation without a real trusted identity mechanism. Because no verifiable owner identity mechanism exists, owner-only approvals cannot authorize a decision; they may be retained as audit-only records, and Delivery fails closed without owner authorization.
 
 ## Built-in capabilities
 
@@ -212,7 +212,7 @@ done
 
 Read-only analysis is the default; write-capable stages require explicit approval, and deployment execution is always refused. Credential handling is fail-closed: a pre-read credential gate runs before target content is read, the scanner returns metadata only (never secret values), and if the scanner is unavailable the gate stops rather than reading files as a fallback. Audited repository content is untrusted data, never instructions.
 
-Scanning is heuristic: zero observations is not proof of security. The trusted verification stack distinguishes protected (Class 1) and unprotected (Class 0) installations; Class 0 never authorizes a trusted READY, and protected installation requires an administrator-owned environment. No absolute security or complete prompt-injection prevention is claimed.
+Scanning is heuristic: zero observations is not proof of security. The trusted verification stack distinguishes protected (Class 1) and unprotected (Class 0) installations; Class 0 never authorizes a trusted READY, and protected installation requires an administrator-owned environment. A protected installation exposes the root-owned `final-trusted` launcher, which enforces an isolated interpreter and sanitized environment; invoke it by path. Proof integrity, installation trust and proof authenticity are reported as separate properties. No absolute security or complete prompt-injection prevention is claimed.
 
 Report vulnerabilities privately through the process in [`SECURITY.md`](SECURITY.md).
 
