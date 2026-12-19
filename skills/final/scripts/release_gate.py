@@ -112,12 +112,16 @@ def self_test():
     commit = evidence["commit"]
     version = manifest["release"]["version"]
     decision = evaluate(manifest, evidence, approvals=approvals, controls=controls)
-    assert decision["decision"] == "APPROVED"
+    # Owner authorization is unavailable, so even a complete release context
+    # with owner records is never APPROVED.
+    assert decision["decision"] == "BLOCKED", decision["decision"]
 
-    # Happy path.
-    errors, _ = check(manifest, evidence, approvals, decision, commit=commit,
-                      version=version, controls=controls)
-    assert errors == [], errors
+    # The gate always refuses and names the owner-approval condition.
+    errors, computed = check(manifest, evidence, approvals, decision, commit=commit,
+                             version=version, controls=controls)
+    assert errors, "gate must refuse without verifiable owner authorization"
+    assert computed["decision"] == "BLOCKED"
+    assert any("required owner approval is not valid" in e for e in errors), errors
 
     def expect_refused(label, **overrides):
         kwargs = dict(manifest=manifest, evidence=evidence, approvals=approvals,

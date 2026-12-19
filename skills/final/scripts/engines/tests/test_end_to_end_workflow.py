@@ -47,10 +47,15 @@ def _record(sid, run_id):
 
 
 def _test_approval(sid, cls, subject, evidence_id):
-    return governance.build_approval(
+    approval = governance.build_approval(
         f"APR-E2E-{sid.split('.')[-1]}-{cls}", cls, sid, subject, "owner",
         requested_by="run:e2e-fixture", evidence_refs=[evidence_id],
         scope="TEST-ONLY fixture - not a release approval")
+    approval["authentication"] = {
+        "mechanism": "local-interactive-tty",
+        "os_user": governance.load_owner_policy()["authorized_owner"]["local_user"],
+        "authenticated_at": approval["granted_at"]}
+    return approval
 
 
 def self_test():
@@ -91,7 +96,18 @@ def self_test():
             subject = [{"path": f"stage:{sid}",
                         "sha256": hashlib.sha256(f"{sid}-{state['revision']}".encode()).hexdigest()}]
             for cls in ("A1", "A2"):
-                governance.grant_approval(state, _test_approval(sid, cls, subject, evidence_id))
+                # Owner-only authorization is unavailable: a self-written
+                # record must be refused, and only an audit-only record can
+                # be retained (it never authorizes the stage).
+                try:
+                    governance.grant_approval(
+                        state, _test_approval(sid, cls, subject, evidence_id))
+                    raise AssertionError("owner-only approval must not authorize")
+                except governance.GovernanceError:
+                    pass
+                audit = _test_approval(sid, cls, subject, evidence_id)
+                audit["authorization_state"] = "audit-only"
+                governance.grant_approval(state, audit, audit_only=True)
 
             # A stage cannot be approved without its baseline.
             try:
@@ -138,7 +154,7 @@ def self_test():
         delivery_script = HERE.parents[3] / "final-delivery" / "scripts" / "delivery_stage.py"
         assert delivery_script.is_file()
         print("end-to-end workflow self-test OK (orchestration entry, eight stages, independence, "
-              "governance-bound approval, fail-closed prerequisites, state continuity, invalidation, "
+              "refused owner-only approval, audit-only retention, fail-closed prerequisites, state continuity, invalidation, "
               "corruption rejection)")
     finally:
         import shutil

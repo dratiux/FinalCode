@@ -13,7 +13,17 @@ Layout (flat protected root):
     <root>/profile_resolution.py
     <root>/security_proof.py
     <root>/final_security.py
+    <root>/approval_auth.py
+    <root>/gate_evaluator.py
+    <root>/rules/gate-criteria.json
+    <root>/references/gates.md
+    <root>/references/security-gate.md
+    <root>/final-trusted         (root-owned launcher: -I -S, sanitized env)
     <root>/install-metadata.json
+
+The launcher is compiled from scripts/final-trusted.c as a statically linked
+ELF (no dynamic loader, so LD_PRELOAD/LD_AUDIT cannot inject into it). The
+admin environment therefore needs a C compiler and static libc.
 
 Usage:
     sudo python3 scripts/install-trusted.py install [--dest DIR] [--upgrade]
@@ -26,7 +36,9 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -37,6 +49,16 @@ TCB_SOURCES = {
     "validate_findings.py": "skills/final/scripts/engines/validate_findings.py",
     "profile_resolution.py": "skills/final/scripts/engines/profile_resolution.py",
     "final_security.py": "skills/final/scripts/engines/final_security.py",
+    "approval_auth.py": "skills/final/scripts/engines/approval_auth.py",
+    "gate_evaluator.py": "skills/final/scripts/engines/gate_evaluator.py",
+}
+# Runtime support files (relative destination -> repository source).
+LAUNCHER = "final-trusted"
+LAUNCHER_SOURCE = "scripts/final-trusted.c"
+TCB_EXTRAS = {
+    "rules/gate-criteria.json": "skills/final/scripts/engines/rules/gate-criteria.json",
+    "references/gates.md": "skills/final/references/gates.md",
+    "references/security-gate.md": "skills/final/references/security-gate.md",
 }
 DEFAULT_DEST = Path("/usr/local/lib/final-trusted")
 
@@ -45,14 +67,55 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def build_metadata(src_root, interpreter):
+def _is_static_elf(path):
+    """True for an ELF64 little-endian executable without a PT_INTERP."""
+    data = Path(path).read_bytes()
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        return False
+    e_phoff = int.from_bytes(data[32:40], "little")
+    e_phentsize = int.from_bytes(data[54:56], "little")
+    e_phnum = int.from_bytes(data[56:58], "little")
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        if int.from_bytes(data[off:off + 4], "little") == 3:  # PT_INTERP
+            return False
+    return e_phoff > 0 and e_phnum > 0
+
+
+def compile_launcher(src_root, dest, compiler=None):
+    """Compile the loader-independent launcher and verify it is static."""
+    src = Path(src_root) / LAUNCHER_SOURCE
+    if not src.is_file():
+        raise ValueError(f"launcher source missing: {LAUNCHER_SOURCE}")
+    cc = compiler or shutil.which("gcc") or shutil.which("cc")
+    if not cc:
+        raise ValueError("a C compiler is required to build the protected launcher")
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run([cc, "-O2", "-static", "-s", "-o", str(dest), str(src)],
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise ValueError(f"launcher build failed: {proc.stderr.strip()[:400]}")
+    os.chmod(dest, 0o755)
+    if not _is_static_elf(dest):
+        dest.unlink(missing_ok=True)
+        raise ValueError("launcher is not a static ELF executable; refusing "
+                         "a launcher that a dynamic loader can inject into")
+    return dest
+
+
+def build_metadata(src_root, interpreter, launcher_path=None):
     src_root = Path(src_root)
     files = {}
-    for name, rel in TCB_SOURCES.items():
+    for name, rel in list(TCB_SOURCES.items()) + list(TCB_EXTRAS.items()):
         p = src_root / rel
         if not p.is_file():
             raise ValueError(f"TCB source missing: {rel}")
         files[name] = _sha256(p.read_bytes())
+    if launcher_path is None:
+        with tempfile.TemporaryDirectory(prefix="final-launcher-") as td:
+            launcher_path = compile_launcher(src_root, Path(td) / LAUNCHER)
+    files[LAUNCHER] = _sha256(Path(launcher_path).read_bytes())
     ipath = Path(interpreter)
     return {
         "version": 1,
@@ -67,7 +130,8 @@ def plan_install(src_root, dest):
     """Deterministic action list (used by --dry-run and tests)."""
     dest = Path(dest)
     actions = [f"create-staging:{dest}.tmp-install",
-               f"copy:{', '.join(sorted(TCB_SOURCES))} -> {dest}"]
+               f"compile-static-launcher:{LAUNCHER_SOURCE} -> {dest}/{LAUNCHER}",
+               f"copy:{', '.join(sorted(list(TCB_SOURCES) + list(TCB_EXTRAS)))} -> {dest}"]
     if dest.exists():
         actions.append(f"backup-existing:{dest} -> {dest}.prev")
         actions.append(f"swap:{dest}.tmp-install -> {dest}")
@@ -94,28 +158,30 @@ def execute_install(src_root, dest, interpreter=None, upgrade=False,
         return {"ok": False, "error": f"destination exists ({dest}); "
                                       "pass --upgrade for verified replacement"}
     interpreter = interpreter or sys.executable
-    try:
-        metadata = build_metadata(src_root, interpreter)
-    except (OSError, ValueError) as exc:
-        return {"ok": False, "error": str(exc)}
     staging = dest.with_name(dest.name + ".tmp-install")
     prev = dest.with_name(dest.name + ".prev")
     try:
         if staging.exists():
             shutil.rmtree(staging)
         staging.mkdir(parents=True)
-        for name, rel in TCB_SOURCES.items():
+        for name, rel in list(TCB_SOURCES.items()) + list(TCB_EXTRAS.items()):
             target = staging / name
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src_root / rel, target)
             os.chmod(target, 0o644)
+        compile_launcher(src_root, staging / LAUNCHER)
+        metadata = build_metadata(src_root, interpreter,
+                                  launcher_path=staging / LAUNCHER)
         (staging / "install-metadata.json").write_text(
             json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.chmod(staging / "install-metadata.json", 0o644)
         if euid == 0:
             chown = chown_fn or (lambda p: os.chown(p, 0, 0))
             chown(staging)
-            for child in staging.iterdir():
+            for child in sorted(staging.rglob("*")):
                 chown(child)
+                if child.is_dir():
+                    os.chmod(child, 0o755)
             os.chmod(staging, 0o755)
         if dest.exists():
             if prev.exists():
@@ -128,7 +194,7 @@ def execute_install(src_root, dest, interpreter=None, upgrade=False,
                 raise
         else:
             os.rename(staging, dest)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
         return {"ok": False, "error": f"install failed (rolled back staging): {exc}"}

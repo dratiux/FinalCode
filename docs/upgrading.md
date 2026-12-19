@@ -93,6 +93,20 @@ sudo python3 scripts/install-trusted.py verify
 Verify the resulting trust class and digests, and preserve the audit output.
 Never run a production rollback merely to demonstrate that the command exists.
 
+After a successful installation, invoke the verdict through the root-owned
+launcher by absolute path:
+
+```bash
+/usr/local/lib/final-trusted/final-trusted <verdict arguments>
+```
+
+The launcher is a statically linked native executable (no shell, no dynamic
+loader) that enforces an isolated interpreter (`-I -S`) with a sanitized
+environment. Direct execution of `verdict.py` with a non-isolated
+interpreter, or with startup-influencing environment variables, is refused
+by the protected runtime check. Building the launcher requires a C compiler
+and static libc on the administration host.
+
 ### Installed skills
 
 Restoring the previous skills tree restores the previous behavior. Artifacts

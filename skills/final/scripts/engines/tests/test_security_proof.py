@@ -1,5 +1,5 @@
 """P21 tests: Security Proof generation/verification, trust classification,
-snapshot reconciliation, and PASS/BYPASSED/INVALID verdict branches.
+snapshot reconciliation, and PASS/UNTRUSTED/INVALID verdict branches.
 
 Real scans run in temp dirs (Class 0 diagnostic in this environment);
 Class 1 positive paths are exercised through classify_installation with an
@@ -94,14 +94,22 @@ def self_test():
             [], proposed="READY TO SHIP", profile="API",
             gate_attestation={"gates": [{"name": "security", "result": "pass"}]}))
         trusted = {"valid": True, "trusted": True, "trust_class": "protected",
-                   "reasons": [], "run_id": "t1", "manifest_digest": "0" * 64}
+                   "proof_integrity_valid": True, "installation_trusted": True,
+                   "proof_authenticated": True,
+                   "reasons": [], "run_id": "t1", "manifest_digest": "0" * 64,
+                   "scan_evidence": {"observations": [], "manifest_digest": "0" * 64,
+                                     "run_id": "t1", "report_path": None,
+                                     "report_sha256": None}}
         r = v.compute_verdict([], proposed="READY TO SHIP", profile="API",
-                              security_proof_result=trusted)
+                              security_proof_result=trusted,
+                              proof_authenticated=True)
         assert (r["verdict"], r["security_state"]) == ("READY TO SHIP", "PASS"), r
-        r = v.compute_verdict([], proposed="READY TO SHIP", profile="Library",
-                              gate_attestation={"gates_executed": ["architecture"],
-                                                "security_exception": "no auth surface"})
-        assert (r["verdict"], r["security_state"]) == ("READY TO SHIP", "BYPASSED"), r
+        # Free text is not authorization; the owner-authenticated bypass
+        # branch is covered by verdict.py + the P75 regression tests.
+        _must_raise("free-text bypass", lambda: v.compute_verdict(
+            [], proposed="READY TO SHIP", profile="Library",
+            gate_attestation={"gates_executed": ["architecture"],
+                              "security_exception": "no auth surface"}))
         invalid = {"valid": False, "trusted": False, "trust_class": "unprotected",
                    "reasons": ["forged proof"], "run_id": "bad", "manifest_digest": None}
         _must_raise("invalid proof + bypass (owner-approved fail-closed)", lambda: v.compute_verdict(
@@ -126,12 +134,23 @@ def self_test():
         # perms -> protected; same-uid owner or writable bit -> unprotected.
         inst = tmp / "install"
         inst.mkdir()
-        meta = _load_installer().build_metadata(REPO_ROOT, sys.executable)
+        installer = _load_installer()
         for name in sp.TCB_FILES:
             src = {"final_security.py": REPO_ROOT / "skills/final/scripts/engines/final_security.py"}.get(
                 name, HERE.parent / name)
             shutil.copyfile(src, inst / name)
             os.chmod(inst / name, 0o644)
+        for rel in sp.TCB_EXTRAS:
+            if rel == "final-trusted":
+                continue
+            src = (REPO_ROOT / "skills/final" / rel) if rel.startswith("references/") \
+                else (HERE.parent / rel)
+            (inst / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, inst / rel)
+            os.chmod(inst / rel, 0o644)
+        installer.compile_launcher(REPO_ROOT, inst / "final-trusted")
+        meta = installer.build_metadata(REPO_ROOT, sys.executable,
+                                       launcher_path=inst / "final-trusted")
         (inst / "install-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
         # build_metadata digests are over repo sources = identical copied bytes.
         cls_bad, reasons_bad, _ = sp.classify_installation(inst)  # owner == euid here
@@ -143,7 +162,6 @@ def self_test():
         cls_t, reasons_t, _ = sp.classify_installation(inst, euid=999999)
         assert cls_t == "unprotected" and any("digest mismatch" in r for r in reasons_t), reasons_t
         # Installer: unprivileged refusal, dry-run plan, test-mode + rollback logic.
-        installer = _load_installer()
         dest = tmp / "protected-root"
         refused = installer.execute_install(REPO_ROOT, dest, euid=1000)
         assert refused["ok"] is False and "root" in refused["error"], refused

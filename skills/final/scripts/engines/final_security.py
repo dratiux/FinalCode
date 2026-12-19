@@ -40,6 +40,10 @@ PATTERNS = [
     ("private-key-header", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("secret-assignment", re.compile(
         r"(?i)(secret|token|password|api[_-]?key)\s*[:=]\s*['\"][^'\"]{8,}['\"]")),
+    # SECRET_KEY is a distinct shape: the token is "secret_key" (not "secret"
+    # followed by an assignment), so secret-assignment does not cover it.
+    ("secret-key-assignment", re.compile(
+        r"(?i)\bsecret[_-]?key\b\s*[:=]\s*['\"][^'\"]{8,}['\"]")),
     ("database-connection-string", re.compile(
         r"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://"
         r"[^\s'\"/:]+:[^\s'\"]+@")),
@@ -161,7 +165,7 @@ def _stat_key(p):
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
-def scan(target, profile=None, out_dir=None, run_id=None):
+def scan(target, profile=None, out_dir=None, run_id=None, report_fd=None):
     root = Path(target).resolve()
     if not root.is_dir():
         raise SecurityError(f"target not a directory: {root}")
@@ -298,7 +302,15 @@ def scan(target, profile=None, out_dir=None, run_id=None):
               "manifest": manifest, "manifest_digest": manifest_digest,
               "pattern_set_digest": pattern_set_digest()}
     report_path = uniq(f"{stamp}-security.json")
-    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    payload = (json.dumps(report, indent=2) + "\n").encode("utf-8")
+    # The anonymous descriptor (when requested) is the authoritative copy:
+    # a caller-writable path can be replaced after the scanner exits.
+    if report_fd is not None:
+        view = memoryview(payload)
+        while view:
+            written = os.write(report_fd, view)
+            view = view[written:]
+    report_path.write_bytes(payload)
     envelope = {
         "envelope": CONTRACT_VERSION, "capability": CAPABILITY,
         "run_id": run_id,
@@ -389,6 +401,43 @@ def self_test():
             "identical target must yield identical manifest digest"
         app_rec = [f for f in report3["manifest"]["files"] if f["path"] == "app.py"][0]
         assert app_rec["sha256"] == _sha256((repo / "app.py").read_bytes())
+        # SECRET_KEY assignments are detected (positive) without matching
+        # ordinary constants or environment lookups (negative), and the
+        # synthetic value never appears in scanner output.
+        sk_repo = tmp / "secret-key"
+        sk_repo.mkdir()
+        synthetic = "p75-synthetic-not-a-real-secret"
+        (sk_repo / "settings.py").write_text(
+            f'SECRET_KEY = "{synthetic}"\nDEBUG = True\n', encoding="utf-8")
+        (sk_repo / "constants.py").write_text(
+            'import os\n'
+            'SECRET_KEY = os.environ["SECRET_KEY"]\n'
+            'SECRET_KEY = ""\n'
+            'MONKEY = "banana-banana-banana"\n', encoding="utf-8")
+        env_sk, rc_sk = scan(sk_repo, profile="API", out_dir=tmp / "out-sk")
+        report_sk = json.loads(Path(json.loads(
+            env_sk.read_text(encoding="utf-8"))["outcome_ref"]["uri"]
+        ).read_text(encoding="utf-8"))
+        sk_obs = [o for o in report_sk["observations"]
+                  if o["pattern"] == "secret-key-assignment"]
+        assert rc_sk == 0 and len(sk_obs) == 1, report_sk["observations"]
+        assert sk_obs[0]["path"] == "settings.py" and sk_obs[0]["line"] == 1, sk_obs
+        assert synthetic not in json.dumps(report_sk), \
+            "secret value must never be reported"
+
+        # The report can be delivered over an anonymous descriptor, which a
+        # concurrent writer cannot replace by path.
+        fd_repo = tmp / "fd-repo"
+        fd_repo.mkdir()
+        (fd_repo / "leak.py").write_text(
+            'KEY = "AKIA' + "Z" * 16 + '"\n', encoding="utf-8")
+        with tempfile.TemporaryFile() as descriptor:
+            scan(fd_repo, profile="API", out_dir=tmp / "out-fd",
+                 report_fd=descriptor.fileno())
+            descriptor.seek(0)
+            fd_report = json.loads(descriptor.read().decode("utf-8"))
+        assert len(fd_report["observations"]) == 1, fd_report["observations"]
+        assert fd_report["observations"][0]["pattern"] == "aws-access-key-id"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("final_security self-test OK (redacted observations, closed profile "
@@ -399,7 +448,7 @@ def main(argv):
     if "--self-test" in argv:
         self_test()
         return 0
-    allowed = {"--target", "--profile", "--out-dir", "--run-id"}
+    allowed = {"--target", "--profile", "--out-dir", "--run-id", "--report-fd"}
     opts, i = {}, 0
     while i < len(argv):
         tok = argv[i]
@@ -421,7 +470,9 @@ def main(argv):
     try:
         env_path, rc = scan(opts["--target"], profile=opts.get("--profile"),
                             out_dir=opts.get("--out-dir"),
-                            run_id=opts.get("--run-id"))
+                            run_id=opts.get("--run-id"),
+                            report_fd=(int(opts["--report-fd"])
+                                       if "--report-fd" in opts else None))
     except (SecurityError, OSError, ValueError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
         return 3
