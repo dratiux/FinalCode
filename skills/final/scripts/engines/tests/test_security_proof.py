@@ -134,7 +134,7 @@ def self_test():
         # perms -> protected; same-uid owner or writable bit -> unprotected.
         inst = tmp / "install"
         inst.mkdir()
-        meta = _load_installer().build_metadata(REPO_ROOT, sys.executable)
+        installer = _load_installer()
         for name in sp.TCB_FILES:
             src = {"final_security.py": REPO_ROOT / "skills/final/scripts/engines/final_security.py"}.get(
                 name, HERE.parent / name)
@@ -142,14 +142,15 @@ def self_test():
             os.chmod(inst / name, 0o644)
         for rel in sp.TCB_EXTRAS:
             if rel == "final-trusted":
-                src = REPO_ROOT / "scripts" / "final-trusted"
-            elif rel.startswith("references/"):
-                src = REPO_ROOT / "skills/final" / rel
-            else:
-                src = HERE.parent / rel
+                continue
+            src = (REPO_ROOT / "skills/final" / rel) if rel.startswith("references/") \
+                else (HERE.parent / rel)
             (inst / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, inst / rel)
-            os.chmod(inst / rel, 0o755 if rel == "final-trusted" else 0o644)
+            os.chmod(inst / rel, 0o644)
+        installer.compile_launcher(REPO_ROOT, inst / "final-trusted")
+        meta = installer.build_metadata(REPO_ROOT, sys.executable,
+                                       launcher_path=inst / "final-trusted")
         (inst / "install-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
         # build_metadata digests are over repo sources = identical copied bytes.
         cls_bad, reasons_bad, _ = sp.classify_installation(inst)  # owner == euid here
@@ -161,7 +162,6 @@ def self_test():
         cls_t, reasons_t, _ = sp.classify_installation(inst, euid=999999)
         assert cls_t == "unprotected" and any("digest mismatch" in r for r in reasons_t), reasons_t
         # Installer: unprivileged refusal, dry-run plan, test-mode + rollback logic.
-        installer = _load_installer()
         dest = tmp / "protected-root"
         refused = installer.execute_install(REPO_ROOT, dest, euid=1000)
         assert refused["ok"] is False and "root" in refused["error"], refused

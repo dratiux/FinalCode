@@ -100,10 +100,12 @@ launcher by absolute path:
 /usr/local/lib/final-trusted/final-trusted <verdict arguments>
 ```
 
-The launcher enforces an isolated interpreter (`-I -S`) with a sanitized
+The launcher is a statically linked native executable (no shell, no dynamic
+loader) that enforces an isolated interpreter (`-I -S`) with a sanitized
 environment. Direct execution of `verdict.py` with a non-isolated
 interpreter, or with startup-influencing environment variables, is refused
-by the protected runtime check.
+by the protected runtime check. Building the launcher requires a C compiler
+and static libc on the administration host.
 
 ### Installed skills
 

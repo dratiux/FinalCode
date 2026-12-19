@@ -136,9 +136,15 @@ def test_runtime_isolation():
         # The root-owned launcher is part of the source tree and pins -I -S
         # and a sanitized environment; it uses no caller marker.
         launcher = REPO / "scripts/final-trusted"
-        assert launcher.is_file(), launcher
-        text = launcher.read_text(encoding="utf-8")
-        assert "-I -S" in text and "env -i" in text
+        if launcher.is_file():
+            text = launcher.read_text(encoding="utf-8")
+            assert "-I -S" in text and "env -i" in text
+        else:
+            source = REPO / "scripts/final-trusted.c"
+            assert source.is_file(), source
+            text = source.read_text(encoding="utf-8")
+            assert '"-I"' in text and '"-S"' in text and "execve" in text
+            assert "system(" not in text and "/bin/sh" not in text
         assert "FINAL_TRUSTED" not in text
         # Running it from the repository requires an installed verdict at
         # $dir/verdict.py; executing it against the P77 installed copy is not

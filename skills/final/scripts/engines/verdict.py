@@ -318,7 +318,11 @@ def _scan_evidence(proof_result, proof_path, target, max_age_seconds=None,
     every observation is validated before it can enter the finding set.
     """
     if not isinstance(proof_result, dict) or not proof_result.get("valid"):
-        raise VerdictInputError("scanner observations require a valid security proof")
+        reasons = "; ".join(proof_result.get("reasons") or []) \
+            if isinstance(proof_result, dict) else ""
+        raise VerdictInputError(
+            "scanner observations require a valid security proof: "
+            + (reasons or "invalid proof"))
     proof = _read_json_file(proof_path, "security proof bundle")
     if proof.get("manifest_digest") != proof_result.get("manifest_digest"):
         raise VerdictInputError("security proof bundle manifest does not match the verified result")
@@ -507,15 +511,14 @@ def compute_verdict(findings, proposed=None, profile=None,
     executed = security_state == "PASS"
     limitations = []
     if security_state == "UNTRUSTED_EVIDENCE":
-        if proof_present and security_proof_result.get("proof_authenticated") \
-                and not proof_authenticated:
+        if proof_present and not proof_authenticated:
             detail = ("the proof was supplied as a caller-written file; its "
                       "origin is not authenticated (hashes prove integrity only)")
         elif (security_proof_result or {}).get("trust_class") == "protected":
-            detail = ("the proof is Class 1 but this verifier runs outside the "
-                      "protected installation")
+            detail = ("the installation is Class 1 but this verifier runs "
+                      "outside the protected installation")
         else:
-            detail = "the proof is Class 0 (no protected installation)"
+            detail = "the installation is Class 0 (no protected installation)"
         limitations.append(
             f"security proof is not trusted: {detail}. Diagnostic evidence "
             "cannot authorize READY. A trusted verdict requires the protected "
