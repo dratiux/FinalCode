@@ -1,0 +1,23 @@
+{
+  "pre_fix_head": "7b57d46118228d10dd7dc98528043c1cd5b9ebe0",
+  "tests": {
+    "cross_target_reason_surfaced": {
+      "baseline_exit": 1,
+      "baseline_output": "Traceback (most recent call last):\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 194, in <module>\n    sys.exit(main(sys.argv[1:]))\n             ~~~~^^^^^^^^^^^^^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 187, in main\n    self_test(selected)\n    ~~~~~~~~~^^^^^^^^^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 177, in self_test\n    fn()\n    ~~^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 159, in test_cross_target_reason_surfaced\n    assert \"T4 snapshot mismatch\" in (data.get(\"error\") or \"\"), data\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: {'ok': False, 'verdict': None, 'exit_code': 3, 'error': 'scanner observations require a valid security proof'}\n",
+      "after_exit": 0,
+      "after_output": "PASS cross_target_reason_surfaced\ntest_p80_regressions self-test OK (1 test(s))\n"
+    },
+    "launcher_loader_injection": {
+      "baseline_exit": 1,
+      "baseline_output": "Traceback (most recent call last):\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 194, in <module>\n    sys.exit(main(sys.argv[1:]))\n             ~~~~^^^^^^^^^^^^^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 187, in main\n    self_test(selected)\n    ~~~~~~~~~^^^^^^^^^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 177, in self_test\n    fn()\n    ~~^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 112, in test_launcher_loader_injection\n    assert proc.returncode == 2, (kind, label, proc.returncode, proc.stdout)\n           ^^^^^^^^^^^^^^^^^^^^\nAssertionError: ('shell launcher (pre-fix)', 'LD_PRELOAD', 0, '{\"verdict\":\"READY TO SHIP\",\"exit_code\":0,\"security_state\":\"PASS\",\"injected\":\"LD_PRELOAD\"}\\n')\n",
+      "after_exit": 0,
+      "after_output": "PASS launcher_loader_injection\ntest_p80_regressions self-test OK (1 test(s))\n"
+    },
+    "untrusted_diagnostic_names_file_proof": {
+      "baseline_exit": 1,
+      "baseline_output": "Traceback (most recent call last):\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 194, in <module>\n    sys.exit(main(sys.argv[1:]))\n             ~~~~^^^^^^^^^^^^^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 187, in main\n    self_test(selected)\n    ~~~~~~~~~^^^^^^^^^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 177, in self_test\n    fn()\n    ~~^^\n  File \"/tmp/opencode/p80-baseline/skills/final/scripts/engines/tests/test_p80_regressions.py\", line 136, in test_untrusted_diagnostic_names_file_proof\n    assert \"caller-written file\" in limitations, limitations\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: security proof is not trusted: the proof is Class 1 but this verifier runs outside the protected installation. Diagnostic evidence cannot authorize READY. A trusted verdict requires the protected installation to execute the scan itself (scripts/install-trusted.py).\n",
+      "after_exit": 0,
+      "after_output": "PASS untrusted_diagnostic_names_file_proof\ntest_p80_regressions self-test OK (1 test(s))\n"
+    }
+  }
+}
