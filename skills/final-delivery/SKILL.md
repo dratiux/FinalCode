@@ -5,7 +5,7 @@ description: "Delivery stage of Final (stage 8 of 8). Prepares and validates the
 
 # Final Delivery Stage
 
-Version: 0.1.0
+Version: 0.1.1
 Stage ID: `final.delivery` · Order 8 of 8 · Command `/final-delivery`
 Contract: `specs/final/delivery/1.delivery.md`
 
