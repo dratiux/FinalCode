@@ -28,6 +28,8 @@ from profile_resolution import PROFILES  # noqa: E402
 ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
 TS = "2026-12-18T00:00:00Z"
 TRUSTED = {"valid": True, "trusted": True, "trust_class": "protected",
+           "proof_integrity_valid": True, "installation_trusted": True,
+           "proof_authenticated": True,
            "reasons": [], "run_id": "t1", "manifest_digest": "0" * 64,
            "scan_evidence": {"observations": [], "manifest_digest": "0" * 64,
                              "run_id": "t1", "report_path": None,

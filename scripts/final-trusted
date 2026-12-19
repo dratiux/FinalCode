@@ -1,0 +1,25 @@
+#!/bin/sh
+# Protected verdict launcher for the Final trusted verification stack.
+#
+# Enforces an isolated Python runtime with a sanitized environment so that
+# PYTHONPATH, user-site packages, sitecustomize, PYTHONHOME and loader
+# variables cannot inject code into the protected verdict process.
+#
+# Invoke by path (the directory is derived from $0); invocation through PATH
+# is refused because the installation directory would be ambiguous.
+#
+# Usage: /usr/local/lib/final-trusted/final-trusted [verdict arguments]
+
+case "$0" in
+    */*) dir=${0%/*} ;;
+    *)
+        echo "final-trusted: invoke by path, not through PATH" >&2
+        exit 3
+        ;;
+esac
+
+exec /usr/bin/env -i \
+    PATH=/usr/bin:/bin \
+    HOME=/nonexistent \
+    LC_ALL=C \
+    /usr/bin/python3 -I -S "$dir/verdict.py" "$@"

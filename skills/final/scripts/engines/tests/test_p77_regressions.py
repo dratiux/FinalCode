@@ -36,6 +36,8 @@ sys.path.insert(0, str(ENGINES))
 sys.dont_write_bytecode = True
 
 PROOF_PASS = {"valid": True, "trusted": True, "trust_class": "protected",
+              "proof_integrity_valid": True, "installation_trusted": True,
+              "proof_authenticated": True,
               "reasons": [], "run_id": "unit", "manifest_digest": "0" * 64,
               "scan_evidence": {"observations": [], "manifest_digest": "0" * 64,
                                 "run_id": "unit", "report_path": None,

@@ -13,6 +13,12 @@ Layout (flat protected root):
     <root>/profile_resolution.py
     <root>/security_proof.py
     <root>/final_security.py
+    <root>/approval_auth.py
+    <root>/gate_evaluator.py
+    <root>/rules/gate-criteria.json
+    <root>/references/gates.md
+    <root>/references/security-gate.md
+    <root>/final-trusted         (root-owned launcher: -I -S, sanitized env)
     <root>/install-metadata.json
 
 Usage:
@@ -42,6 +48,7 @@ TCB_SOURCES = {
 }
 # Runtime support files (relative destination -> repository source).
 TCB_EXTRAS = {
+    "final-trusted": "scripts/final-trusted",
     "rules/gate-criteria.json": "skills/final/scripts/engines/rules/gate-criteria.json",
     "references/gates.md": "skills/final/references/gates.md",
     "references/security-gate.md": "skills/final/references/security-gate.md",
@@ -75,7 +82,7 @@ def plan_install(src_root, dest):
     """Deterministic action list (used by --dry-run and tests)."""
     dest = Path(dest)
     actions = [f"create-staging:{dest}.tmp-install",
-               f"copy:{', '.join(sorted(TCB_SOURCES))} -> {dest}"]
+               f"copy:{', '.join(sorted(list(TCB_SOURCES) + list(TCB_EXTRAS)))} -> {dest}"]
     if dest.exists():
         actions.append(f"backup-existing:{dest} -> {dest}.prev")
         actions.append(f"swap:{dest}.tmp-install -> {dest}")
@@ -116,7 +123,7 @@ def execute_install(src_root, dest, interpreter=None, upgrade=False,
             target = staging / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src_root / rel, target)
-            os.chmod(target, 0o644)
+            os.chmod(target, 0o755 if name == "final-trusted" else 0o644)
         (staging / "install-metadata.json").write_text(
             json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.chmod(staging / "install-metadata.json", 0o644)

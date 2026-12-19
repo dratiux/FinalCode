@@ -76,6 +76,7 @@ Exit codes: 0 READY TO SHIP, 1 READY WITH WARNINGS, 2 NOT READY,
 3 invalid input / integrity failure (fail-closed; never READY). Stdlib only.
 """
 import json
+import os
 import sys
 import tempfile
 
@@ -95,6 +96,7 @@ import gate_evaluator  # noqa: E402  (TCB sibling; advisory, non-blocking)
 VERDICTS = {"READY TO SHIP": 0, "READY WITH WARNINGS": 1, "NOT READY": 2}
 SCANNER_ID_RANGE = range(900, 1000)  # reserved FC-SEC-9NN namespace
 DEFAULT_FILE_PROOF_MAX_AGE_SECONDS = 86400
+MAX_SCAN_AGE_CEILING_SECONDS = 7 * 86400  # caller overrides are bounded
 SECURITY_CATEGORIES = {"security", "sec"}
 SEVERITIES = {"Critical", "High", "Medium", "Low", "Informational"}
 CLASSIFICATIONS = {"Confirmed Defect", "Security Vulnerability",
@@ -484,8 +486,9 @@ def compute_verdict(findings, proposed=None, profile=None,
     legacy_executed, legacy_result, legacy_exception = _security_attestation(gate_attestation)
     proof_present = security_proof_result is not None
     proof_valid = bool(proof_present and security_proof_result.get("valid"))
-    proof_trusted = bool(proof_present and security_proof_result.get("trusted")
-                         and proof_authenticated)
+    proof_trusted = bool(proof_present and proof_authenticated
+                         and security_proof_result.get("proof_authenticated")
+                         and security_proof_result.get("installation_trusted"))
     proof_reasons = "; ".join(security_proof_result.get("reasons") or []) if proof_present else ""
     # A PASS requires authenticated, trusted execution. A proof file supplied
     # by the caller is never authenticated, whatever its fields claim.
@@ -504,7 +507,7 @@ def compute_verdict(findings, proposed=None, profile=None,
     executed = security_state == "PASS"
     limitations = []
     if security_state == "UNTRUSTED_EVIDENCE":
-        if proof_present and security_proof_result.get("trusted") \
+        if proof_present and security_proof_result.get("proof_authenticated") \
                 and not proof_authenticated:
             detail = ("the proof was supplied as a caller-written file; its "
                       "origin is not authenticated (hashes prove integrity only)")
@@ -575,6 +578,7 @@ def compute_verdict(findings, proposed=None, profile=None,
     if gate_proof is not None and not proof_authenticated:
         gate_proof = dict(gate_proof)
         gate_proof["trusted"] = False
+        gate_proof["proof_authenticated"] = False
         gate_proof["reasons"] = list(gate_proof.get("reasons") or []) + [
             "proof origin is not authenticated"]
     try:
@@ -622,6 +626,8 @@ def compute_verdict(findings, proposed=None, profile=None,
                            "report_sha256": scan_info["report_sha256"]}
                           if scan_info else None),
         "security_exception": None,
+        "findings_digest": approval_auth.sha256_json(findings),
+        "target": str(Path(target).resolve()) if target is not None else None,
         "critical_security_blockers": blockers,
         "unconfirmed_critical_candidates": candidates,
         "non_security_critical": non_security,
@@ -650,6 +656,8 @@ ATTEST = {"gates": [{"name": "security", "result": "pass", "evidence": "run-1"}]
 # itself is covered by test_security_proof.py; this stub only stands in for a
 # security_proof.verify_bundle/run_scan result at the verdict boundary).
 PROOF_PASS = {"valid": True, "trusted": True, "trust_class": "protected",
+              "proof_integrity_valid": True, "installation_trusted": True,
+              "proof_authenticated": True,
               "reasons": [], "run_id": "test-run",
               "manifest_digest": "0" * 64,
               "scan_evidence": {"observations": [], "manifest_digest": "0" * 64,
@@ -763,6 +771,62 @@ def self_test():
     print("verdict self-test OK (validation, integrity, attestation, overrides, exit codes)")
 
 
+# Runtime isolation required for the protected installation. These are
+# enforceable interpreter properties, not caller-supplied markers.
+PROTECTED_ENV_ALLOWLIST = frozenset({"PATH", "HOME", "LC_ALL", "LANG",
+                                     "TERM", "TMPDIR", "TZ"})
+UNSAFE_ENV_VARS = ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+                   "PYTHONUSERBASE", "PYTHONINSPECT", "PYTHONWARNINGS",
+                   "PYTHONEXECUTABLE", "LD_PRELOAD", "LD_LIBRARY_PATH")
+
+
+def _in_protected_installation():
+    """True when this file lives in a root-owned (different-uid) directory."""
+    try:
+        st = os.lstat(Path(__file__).resolve().parent)
+    except OSError:
+        return False
+    return st.st_uid != os.geteuid()
+
+
+def _runtime_isolation_errors():
+    """Enforceable isolation problems of the current interpreter process."""
+    errs = []
+    if not sys.flags.isolated:
+        errs.append("interpreter is not isolated (-I)")
+    if not sys.flags.no_site:
+        errs.append("site initialization is enabled (-S required)")
+    if not sys.flags.ignore_environment:
+        errs.append("environment is not ignored (-E)")
+    for name in UNSAFE_ENV_VARS:
+        if name in os.environ:
+            errs.append(f"unsafe environment variable present: {name}")
+    unexpected = sorted(set(os.environ) - PROTECTED_ENV_ALLOWLIST)
+    if unexpected:
+        errs.append("environment is not sanitized (unexpected: "
+                    + ", ".join(unexpected) + ")")
+    return errs
+
+
+def _enforce_protected_runtime():
+    """Refuse an unprotected runtime when running from the protected install.
+
+    Returns an exit code (0 allowed). Repository copies are development tools
+    and are never trusted, so they are not forced through this check; the
+    protected installation is.
+    """
+    if not _in_protected_installation():
+        return 0
+    errs = _runtime_isolation_errors()
+    if not errs:
+        return 0
+    print(json.dumps({"ok": False, "verdict": None, "exit_code": 3,
+                      "error": "unsafe protected runtime: " + "; ".join(errs)
+                               + " (use the root-owned final-trusted launcher)"},
+                     indent=2))
+    return 3
+
+
 def main(argv):
     if "--self-test" in argv:
         self_test()
@@ -825,6 +889,10 @@ def main(argv):
             proof_path = proof_result.get("proof_path")
             proof_authenticated = True  # scan executed by this component
         max_age = opt("--max-scan-age-seconds")
+        if max_age is not None and int(max_age) > MAX_SCAN_AGE_CEILING_SECONDS:
+            raise VerdictInputError(
+                f"--max-scan-age-seconds may not exceed the policy ceiling "
+                f"{MAX_SCAN_AGE_CEILING_SECONDS}")
         if max_age is None and "--security-proof" in argv:
             max_age = str(DEFAULT_FILE_PROOF_MAX_AGE_SECONDS)
         result = compute_verdict(
@@ -856,4 +924,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    _rc = _enforce_protected_runtime()
+    if _rc:
+        sys.exit(_rc)
     sys.exit(main(sys.argv[1:]))

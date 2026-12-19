@@ -29,6 +29,8 @@ ATTEST = {"gates": [{"name": "security", "result": "pass", "evidence": "run-1"}]
 # Trusted-proof stub at the verdict boundary (real proof generation and
 # verification are covered by test_security_proof.py).
 PROOF_PASS = {"valid": True, "trusted": True, "trust_class": "protected",
+              "proof_integrity_valid": True, "installation_trusted": True,
+              "proof_authenticated": True,
               "reasons": [], "run_id": "test-run",
               "manifest_digest": "0" * 64,
               "scan_evidence": {"observations": [], "manifest_digest": "0" * 64,

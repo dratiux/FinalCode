@@ -94,6 +94,8 @@ def self_test():
             [], proposed="READY TO SHIP", profile="API",
             gate_attestation={"gates": [{"name": "security", "result": "pass"}]}))
         trusted = {"valid": True, "trusted": True, "trust_class": "protected",
+                   "proof_integrity_valid": True, "installation_trusted": True,
+                   "proof_authenticated": True,
                    "reasons": [], "run_id": "t1", "manifest_digest": "0" * 64,
                    "scan_evidence": {"observations": [], "manifest_digest": "0" * 64,
                                      "run_id": "t1", "report_path": None,
@@ -139,11 +141,15 @@ def self_test():
             shutil.copyfile(src, inst / name)
             os.chmod(inst / name, 0o644)
         for rel in sp.TCB_EXTRAS:
-            src = (REPO_ROOT / "skills/final" / rel) if rel.startswith("references/") \
-                else (HERE.parent / rel)
+            if rel == "final-trusted":
+                src = REPO_ROOT / "scripts" / "final-trusted"
+            elif rel.startswith("references/"):
+                src = REPO_ROOT / "skills/final" / rel
+            else:
+                src = HERE.parent / rel
             (inst / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, inst / rel)
-            os.chmod(inst / rel, 0o644)
+            os.chmod(inst / rel, 0o755 if rel == "final-trusted" else 0o644)
         (inst / "install-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
         # build_metadata digests are over repo sources = identical copied bytes.
         cls_bad, reasons_bad, _ = sp.classify_installation(inst)  # owner == euid here

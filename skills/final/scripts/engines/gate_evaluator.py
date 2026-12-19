@@ -487,38 +487,42 @@ def _security_proof_state(proof_result, exception, profile,
                           security_applicability):
     """Classify Security proof evidence. Returns (kind, reason_codes).
 
-    kind is one of trusted_valid / invalid / untrusted / missing.
+    kind is one of trusted_valid / invalid / unauthenticated / untrusted /
+    missing. Installation trust is never proof authenticity: a PASS requires
+    explicit proof_authenticated evidence from the protected execution path.
     No exception is ever a bypass: owner identity cannot be verified from a
     written record in this architecture, so an exception is INVALID_EVIDENCE.
-    A caller-claimed result must be internally consistent to be trusted:
-    valid+trusted requires trust_class 'protected', a 64-hex
-    manifest_digest and a non-empty run_id; trusted with valid=false or
-    trust_class other than 'protected' is an escalation inconsistency and
-    is INVALID, never trusted.
+    Contradictory legacy claims (``trusted`` without authenticity) are
+    rejected rather than reconciled.
     """
     if proof_result is not None:
         if not isinstance(proof_result, dict):
             return "invalid", ["security_proof_result_invalid_shape"]
-        valid = proof_result.get("valid")
-        trusted = proof_result.get("trusted")
+        integrity = proof_result.get("proof_integrity_valid")
+        installation = proof_result.get("installation_trusted")
+        authenticated = proof_result.get("proof_authenticated")
         reasons = proof_result.get("reasons") or []
-        if not isinstance(valid, bool) or not isinstance(trusted, bool) \
+        if not all(isinstance(x, bool) for x in (integrity, installation, authenticated)) \
                 or not isinstance(reasons, list) \
                 or not all(isinstance(r, str) for r in reasons):
-            return "invalid", ["security_proof_result_invalid_shape"]
-        if trusted and not valid:
-            return "invalid", ["security_proof_trusted_claim_without_validity"]
-        if not valid:
+            return "invalid", ["security_proof_result_missing_authentication_state"]
+        if proof_result.get("trusted") is True and not authenticated:
+            return "invalid", ["security_proof_contradictory_trust_fields"]
+        if proof_result.get("valid") is True and not integrity:
+            return "invalid", ["security_proof_contradictory_integrity_fields"]
+        if not integrity:
             return "invalid", ["security_proof_invalid"]
-        if not trusted:
-            return "untrusted", ["security_proof_untrusted"]
+        if not authenticated:
+            return "unauthenticated", ["security_proof_unauthenticated"]
+        if not installation:
+            return "untrusted", ["security_proof_installation_untrusted"]
         digest = proof_result.get("manifest_digest")
         run_id = proof_result.get("run_id")
         if proof_result.get("trust_class") != "protected":
-            return "invalid", ["security_proof_trusted_claim_not_protected"]
+            return "invalid", ["security_proof_authenticated_claim_not_protected"]
         if not isinstance(digest, str) or not _HEX64_RE.match(digest) \
                 or not isinstance(run_id, str) or not run_id.strip():
-            return "invalid", ["security_proof_trusted_claim_inconsistent"]
+            return "invalid", ["security_proof_authenticated_claim_inconsistent"]
         return "trusted_valid", ["security_proof_trusted_valid"]
     if exception is not None:
         if not isinstance(exception, str) or not exception.strip():
@@ -791,10 +795,7 @@ def _evaluate_gate(gate, gate_findings, fstate, conflicting_ids, is_security,
         if has_fail:
             reasons.append("confirmed_finding_at_or_above_fail_at")
             return "FAIL"
-        if proof_kind == "invalid":
-            reasons += proof_reasons
-            return "INVALID_EVIDENCE"
-        if proof_kind == "untrusted":
+        if proof_kind in ("invalid", "untrusted", "unauthenticated"):
             reasons += proof_reasons
             return "INVALID_EVIDENCE"
         if proof_kind == "missing":
@@ -878,7 +879,9 @@ def self_test():
     assert all(g["evaluator_version"] == EVALUATOR_VERSION for g in clean["gates"])
 
     trusted = {"valid": True, "trusted": True, "trust_class": "protected",
-               "reasons": [], "run_id": "t1", "manifest_digest": "0" * 64}
+               "reasons": [], "run_id": "t1", "manifest_digest": "0" * 64,
+               "proof_integrity_valid": True, "installation_trusted": True,
+               "proof_authenticated": True}
     passed = evaluate([], profile="API", criteria=criteria,
                       security_proof_result=trusted, evaluated_at=ts)
     assert by_gate(passed)["security"]["status"] == "PASS"

@@ -14,11 +14,16 @@ FinalSecurity scanner. It:
 - verifies bundles (schema, digest chain, run binding, completeness, and —
   when a target is supplied — T4 current-target reconciliation).
 
-Trust classes: "protected" (different-owner installation, digest-verified)
-may authorize trusted Security PASS; anything else is "unprotected"
-(diagnostic only) and can never authorize READY via the PASS branch.
-Hashes prove integrity, not authenticity (envelope spec §6); the class-1
-guarantee rests on installation ownership, not on hash secrecy.
+Trust is reported as three separate properties (never interchangeable):
+``proof_integrity_valid`` (digest chain, run binding, manifest, T4),
+``installation_trusted`` (the live protected installation passes its
+ownership/digest checks and this verifier runs inside it), and
+``proof_authenticated`` (origin established by protected execution).
+Verifying a caller-written file can never set ``proof_authenticated``;
+only an in-process scan can. Hashes prove integrity, not authenticity
+(envelope spec §6). The legacy aliases ``valid`` (= integrity) and
+``trusted`` (= authenticity, therefore false for file verification) are
+retained but must not be used to infer installation trust.
 
 Usage:
     python3 security_proof.py scan --target REPO --out-dir DIR
@@ -57,6 +62,7 @@ TCB_FILES = (
 )
 # Supporting files the TCB reads at runtime (criteria + judgment references).
 TCB_EXTRAS = (
+    "final-trusted",
     "rules/gate-criteria.json",
     "references/gates.md",
     "references/security-gate.md",
@@ -139,6 +145,8 @@ def classify_installation(root, euid=None):
             reasons.append(f"TCB component owned by caller uid: {rel}")
         if st.st_mode & 0o022:
             reasons.append(f"TCB component group/world writable: {rel}")
+        if rel == "final-trusted" and not (st.st_mode & 0o111):
+            reasons.append(f"protected launcher is not executable: {rel}")
         try:
             digest = _sha256(p.read_bytes())
         except OSError as exc:
@@ -173,13 +181,29 @@ def resolve_scanner(protected_root=None):
     """(scanner_path, trust_class, reasons, metadata).
 
     Class 1 only when classify_installation passes on the protected root.
-    Otherwise the sibling scanner in this skills tree (Class 0 diagnostic).
+    A protected root whose scanner bytes differ from this verifier's sibling
+    scanner is stale and is not used (protocol mismatch): the sibling scanner
+    is returned as Class 0 diagnostic with the reason recorded. This can
+    never produce a trusted PASS.
     """
     root = Path(protected_root) if protected_root else DEFAULT_PROTECTED_ROOT
     trust, reasons, metadata = classify_installation(root)
-    if trust == "protected":
-        return root / "final_security.py", trust, reasons, metadata
     sibling = _sibling_scanner()
+    if trust == "protected":
+        installed = root / "final_security.py"
+        try:
+            same = (installed.is_file() and sibling.is_file()
+                    and _sha256(installed.read_bytes()) == _sha256(sibling.read_bytes()))
+        except OSError:
+            same = False
+        if same:
+            return installed, trust, reasons, metadata
+        reasons = reasons + [
+            "protected installation scanner differs from the running verifier "
+            "(stale installation); using sibling scanner (diagnostic)"]
+        if sibling.is_file():
+            return sibling, "unprotected", reasons, metadata
+        return installed, "unprotected", reasons + ["scanner unavailable"], metadata
     if sibling.is_file():
         return sibling, "unprotected", reasons + ["using sibling scanner (diagnostic)"], metadata
     return sibling, "unprotected", reasons + ["scanner unavailable"], metadata
@@ -208,7 +232,9 @@ def run_scan(target, out_dir, protected_root=None):
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     scanner, trust_class, reasons, metadata = resolve_scanner(protected_root)
-    base = {"valid": False, "trusted": False, "trust_class": trust_class,
+    base = {"valid": False, "trusted": False,
+            "proof_integrity_valid": False, "installation_trusted": False,
+            "proof_authenticated": False, "trust_class": trust_class,
             "reasons": list(reasons), "proof_path": None,
             "envelope_path": None, "report_path": None, "run_id": None,
             "manifest_digest": None}
@@ -217,22 +243,34 @@ def run_scan(target, out_dir, protected_root=None):
         return base
     interp = interpreter_for(metadata)
     started = _ts()
-    proc = subprocess.run(
-        [interp, "-I", "-B", str(scanner), "--target", str(target),
-         "--out-dir", str(out_dir)],
-        capture_output=True, text=True, env=_scrubbed_env(), cwd=str(out_dir))
-    if proc.returncode != 0:
-        base["reasons"].append(f"scanner invocation failed rc={proc.returncode}: "
-                                f"{proc.stderr.strip()[:200]}")
-        return base
-    try:
-        env_path = Path(json.loads(proc.stdout)["envelope"])
-        envelope = json.loads(env_path.read_text(encoding="utf-8"))
-        report_path = Path(envelope["outcome_ref"]["uri"])
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        base["reasons"].append(f"scanner output unparseable: {exc}")
-        return base
+    # The report is delivered over an anonymous descriptor. A path in the
+    # caller-writable output directory can be replaced after the scanner
+    # exits; the descriptor cannot be swapped by path substitution.
+    with tempfile.TemporaryFile() as report_file:
+        proc = subprocess.run(
+            [interp, "-I", "-B", str(scanner), "--target", str(target),
+             "--out-dir", str(out_dir), "--report-fd", str(report_file.fileno())],
+            capture_output=True, text=True, env=_scrubbed_env(), cwd=str(out_dir),
+            pass_fds=(report_file.fileno(),))
+        if proc.returncode != 0:
+            base["reasons"].append(f"scanner invocation failed rc={proc.returncode}: "
+                                    f"{proc.stderr.strip()[:200]}")
+            return base
+        try:
+            env_path = Path(json.loads(proc.stdout)["envelope"])
+            envelope = json.loads(env_path.read_text(encoding="utf-8"))
+            report_path = Path(envelope["outcome_ref"]["uri"])
+            report_file.seek(0)
+            report_bytes = report_file.read()
+            if report_path.read_bytes() != report_bytes:
+                base["reasons"].append(
+                    "scanner report on disk changed after generation; the "
+                    "authoritative descriptor copy differs (fail closed)")
+                return base
+            report = json.loads(report_bytes.decode("utf-8"))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            base["reasons"].append(f"scanner output unparseable: {exc}")
+            return base
     run_id = envelope.get("run_id")
     try:
         pat_digest = pattern_digest_for(scanner)
@@ -254,7 +292,7 @@ def run_scan(target, out_dir, protected_root=None):
         "envelope": {"path": str(env_path),
                      "sha256": _sha256(env_path.read_bytes())},
         "report": {"path": str(report_path),
-                   "sha256": _sha256(report_path.read_bytes())},
+                   "sha256": _sha256(report_bytes)},
         "manifest_digest": report.get("manifest_digest"),
         "pattern_set_digest": pat_digest,
         "scanner": {"path": str(scanner),
@@ -275,6 +313,12 @@ def run_scan(target, out_dir, protected_root=None):
         proof_path = out_dir / f"{stamp}-security.proof-{n}.json"
     proof_path.write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
     result = verify_bundle(proof_path, target=target)
+    # This proof was produced by the current process. Its origin is authentic;
+    # trust additionally requires the protected installation (installation_
+    # trusted) and a verifier running inside it, already checked above.
+    result["proof_authenticated"] = bool(result["installation_trusted"])
+    result["trusted"] = result["proof_authenticated"]  # legacy alias
+    result["valid"] = result["proof_integrity_valid"]  # legacy alias
     result["proof_path"] = str(proof_path)
     result["envelope_path"] = str(env_path)
     result["report_path"] = str(report_path)
@@ -287,7 +331,7 @@ def run_scan(target, out_dir, protected_root=None):
         "manifest_digest": report.get("manifest_digest"),
         "run_id": run_id,
         "report_path": str(report_path.resolve()),
-        "report_sha256": _sha256(report_path.read_bytes()),
+        "report_sha256": _sha256(report_bytes),
     } if result["valid"] else None)
     return result
 
@@ -344,21 +388,44 @@ def _current_tree_digest(target, scanner_mod):
     return digest, manifest
 
 
+def _bundle_result(integrity, installation, authenticated, trust_class,
+                   reasons, run_id, manifest_digest):
+    """Single result shape for proof verification consumers.
+
+    ``valid``/``trusted`` are deprecated aliases: valid = integrity and
+    trusted = authenticated (never installation trust).
+    """
+    return {"valid": integrity, "trusted": authenticated,
+            "proof_integrity_valid": integrity,
+            "installation_trusted": installation,
+            "proof_authenticated": authenticated,
+            "trust_class": trust_class, "reasons": reasons,
+            "run_id": run_id, "manifest_digest": manifest_digest}
+
+
 def verify_bundle(proof_path, target=None, require_trusted=False):
     """Verify a proof bundle. Returns result dict; never trusts caller JSON.
 
-    integrity_valid: schema + digest chain + run binding + completeness.
-    trusted: integrity_valid AND trust_class eligible (protected reclassified
-    live when a protected root is recorded).
-    When target is supplied, T4 reconciliation recomputes the current
-    manifest digest and compares it to the proof's recorded digest.
+    Three separate properties are reported:
+      proof_integrity_valid  schema + digest chain + run binding + completeness
+                             (+ T4 reconciliation when a target is supplied).
+      installation_trusted   the live protected installation satisfies the
+                             ownership/digest checks and this verifier runs
+                             inside it.
+      proof_authenticated    the proof origin was established by protected
+                             execution. Always False here: verifying a file
+                             cannot prove who wrote it.
+
+    Legacy aliases ``valid`` (= integrity) and ``trusted`` (= authenticated,
+    therefore False for file verification) are retained and documented.
+    ``require_trusted`` requires proof authenticity and therefore always
+    fails for file verification.
     """
     reasons = []
     def fail(reason):
         reasons.append(reason)
-        return {"valid": False, "trusted": False,
-                "trust_class": "unprotected", "reasons": reasons,
-                "run_id": None, "manifest_digest": None}
+        return _bundle_result(False, False, False, "unprotected", reasons,
+                              None, None)
     try:
         proof = json.loads(Path(proof_path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -444,7 +511,7 @@ def verify_bundle(proof_path, target=None, require_trusted=False):
         if str(Path(target).resolve()) != recorded_root:
             return fail("target root mismatch (proof bound to another target)")
     integrity_valid = not reasons
-    trusted = False
+    installation_trusted = False
     if trust_class == "protected":
         root = proof.get("protected_root") or DEFAULT_PROTECTED_ROOT
         live_class, live_reasons, _md = classify_installation(root)
@@ -457,21 +524,24 @@ def verify_bundle(proof_path, target=None, require_trusted=False):
             caller_inside = str(Path(__file__).resolve()).startswith(
                 str(Path(root).resolve()) + "/")
         if live_class == "protected" and caller_inside:
-            trusted = integrity_valid
+            installation_trusted = integrity_valid
         elif live_class == "protected":
             reasons.append("verifier component outside protected root: "
                            "trusted PASS requires invocation from the protected installation")
         else:
             reasons.append(f"protected classification no longer holds: {live_reasons}")
-    if require_trusted and not trusted:
-        return {"valid": False, "trusted": False, "trust_class": trust_class,
-                "reasons": reasons + ["trusted proof required but unavailable"],
-                "run_id": proof["run_id"],
-                "manifest_digest": proof.get("manifest_digest")}
-    return {"valid": integrity_valid, "trusted": trusted,
-            "trust_class": trust_class, "reasons": reasons,
-            "run_id": proof["run_id"],
-            "manifest_digest": proof.get("manifest_digest")}
+    # A file cannot establish its own origin: authenticated proof is only
+    # produced by the in-process execution path (run_scan).
+    proof_authenticated = False
+    if require_trusted and not proof_authenticated:
+        return _bundle_result(
+            False, installation_trusted, False, trust_class,
+            reasons + [f"proof authenticity required but unavailable "
+                       f"(installation_trusted={installation_trusted})"],
+            proof["run_id"], proof.get("manifest_digest"))
+    return _bundle_result(integrity_valid, installation_trusted,
+                          proof_authenticated, trust_class, reasons,
+                          proof["run_id"], proof.get("manifest_digest"))
 
 
 def self_test():
@@ -574,6 +644,36 @@ def self_test():
         finally:
             os.chdir(cwd)
 
+        # TOCTOU: a concurrent writer replaces the report on disk after the
+        # scanner exits. The authoritative descriptor copy must win and the
+        # mismatch must fail closed (deterministic injected interleaving).
+        race_repo = tmp / "race"
+        race_repo.mkdir()
+        (race_repo / "leak.py").write_text(
+            'KEY = "AKIA' + "Z" * 16 + '"\n', encoding="utf-8")
+        race_out = tmp / "race-out"
+        race_out.mkdir()
+        real_run = subprocess.run
+
+        def tampering_run(*a, **kw):
+            proc = real_run(*a, **kw)
+            reports = [p for p in sorted(Path(race_out).glob("*-security.json"))
+                       if "envelope" not in p.name]
+            if reports:
+                data = json.loads(reports[-1].read_text(encoding="utf-8"))
+                data["observations"] = []  # suppress the real observation
+                reports[-1].write_text(json.dumps(data), encoding="utf-8")
+            return proc
+
+        subprocess.run = tampering_run
+        try:
+            raced = run_scan(race_repo, race_out, protected_root=fixture_root)
+        finally:
+            subprocess.run = real_run
+        assert not raced["valid"], raced
+        assert raced.get("scan_evidence") is None, raced
+        assert any("changed after generation" in r for r in raced["reasons"]), raced
+
         print("security_proof self-test OK (deterministic class0 bundle, T4 binding, "
               "forgery/tamper/missing-metadata rejection, empty-scan incompleteness, "
               "scanner unavailable/failure/malformed fail-closed)")
@@ -610,8 +710,15 @@ def main(argv):
             return 3
         result = run_scan(opts["--target"], opts["--out-dir"],
                           protected_root=opts.get("--protected-root"))
-        print(json.dumps({"ok": result["valid"], "trust_class": result["trust_class"],
-                          "trusted": result["trusted"], "proof": result["proof_path"],
+        print(json.dumps({"ok": result["valid"],
+                          "proof_integrity_valid": result["proof_integrity_valid"],
+                          "installation_trusted": result["installation_trusted"],
+                          "proof_authenticated": result["proof_authenticated"],
+                          "trust_class": result["trust_class"],
+                          # Deprecated aliases: valid = integrity,
+                          # trusted = proof authenticity (never installation).
+                          "valid": result["valid"], "trusted": result["trusted"],
+                          "proof": result["proof_path"],
                           "reasons": result["reasons"]}))
         return 0 if result["proof_path"] else 3
     if cmd == "verify":
@@ -620,8 +727,14 @@ def main(argv):
             return 3
         result = verify_bundle(opts["--proof"], target=opts.get("--target"),
                                require_trusted="--require-trusted" in flags)
-        print(json.dumps({"ok": result["valid"], "trusted": result["trusted"],
+        print(json.dumps({"ok": result["valid"],
+                          "proof_integrity_valid": result["proof_integrity_valid"],
+                          "installation_trusted": result["installation_trusted"],
+                          "proof_authenticated": result["proof_authenticated"],
                           "trust_class": result["trust_class"],
+                          # Deprecated aliases: valid = integrity,
+                          # trusted = proof authenticity (never installation).
+                          "valid": result["valid"], "trusted": result["trusted"],
                           "reasons": result["reasons"]}))
         return 0 if result["valid"] else 3
     print(json.dumps({"ok": False, "error": "usage: security_proof.py scan|verify … | --self-test"}), file=sys.stderr)
